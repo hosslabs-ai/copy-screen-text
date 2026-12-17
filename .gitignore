@@ -1,0 +1,14 @@
+# Lokale Umgebung und Bauartefakte — gehören nicht ins Repo
+local.properties
+.gradle/
+build/
+app/build/
+build-manual/
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+captures/
+.externalNativeBuild/
+.cxx/
