@@ -1,0 +1,378 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seit v1.12: Die gesamte Hauptansicht liegt in einer ScrollView,
+     damit bei grosser System-Schrift (z. B. Schriftgrad 1,3) auch die
+     unteren Elemente (Diagnose kopieren, Blasen-Schalter, Logo)
+     erreichbar sind. Das Ausgabe-Feld hat dafuer eine feste Hoehe
+     statt layout_weight. Design C unveraendert. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/paper_cream"
+    android:fillViewport="true">
+
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <!-- Kopfzeile: links Titel, rechts Autorenangabe über dem Sprachschalter DE | EN -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="top"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:fontFamily="sans-serif-condensed"
+            android:letterSpacing="0.02"
+            android:text="@string/cst_title"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="end">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="@string/author_byline"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/langDe"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:padding="8dp"
+                    android:text="DE"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="|"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/langEn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:padding="8dp"
+                    android:text="EN"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="12dp"
+        android:textSize="15sp"
+        android:text="@string/status_placeholder" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-condensed"
+        android:letterSpacing="0.03"
+        android:text="@string/read_mode_label"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <Switch
+        android:id="@+id/switchMode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="4dp"
+        android:thumbTint="@color/accent_coral"
+        android:trackTint="@color/accent_coral_track"
+        android:text="@string/switch_mode_a11y"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/a11yStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="14sp"
+        android:text="@string/a11y_status_placeholder" />
+
+    <Button
+        android:id="@+id/btnEnableA11y"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:backgroundTint="@color/accent_coral"
+        android:textColor="@color/on_accent"
+        android:text="@string/btn_enable_a11y" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:paddingBottom="10dp"
+        android:text="@string/modes_help"
+        android:textSize="12sp" />
+
+    <LinearLayout
+        android:id="@+id/diagBlock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/block_background"
+        android:paddingLeft="10dp"
+        android:paddingRight="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-condensed"
+            android:letterSpacing="0.03"
+            android:text="@string/diag_title"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/diagText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp"
+            android:text="@string/diag_placeholder" />
+
+        <TextView
+            android:id="@+id/diagHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="@string/diag_hint_no_binder"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingTop="4dp">
+
+            <Button
+                android:id="@+id/btnRetryBinder"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="@color/accent_coral"
+                android:textColor="@color/on_accent"
+                android:text="@string/btn_retry_binder" />
+
+            <Button
+                android:id="@+id/btnOpenManager"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="@color/accent_coral"
+                android:textColor="@color/on_accent"
+                android:text="@string/btn_open_manager" />
+        </LinearLayout>
+
+        <!-- Diagnose-Protokoll (seit v1.11): jeder Schritt des
+             Overlay-Grant-Ablaufs mit Zeitstempel; per Schaltfläche
+             komplett in die Zwischenablage kopierbar -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="8dp"
+            android:fontFamily="sans-serif-condensed"
+            android:letterSpacing="0.03"
+            android:text="@string/diag_log_title"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="150dp">
+
+            <TextView
+                android:id="@+id/diagLogText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="6dp"
+                android:fontFamily="monospace"
+                android:textSize="11sp"
+                android:textIsSelectable="true" />
+        </ScrollView>
+
+        <Button
+            android:id="@+id/btnCopyDiag"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:backgroundTint="@color/accent_coral"
+            android:textColor="@color/on_accent"
+            android:text="@string/btn_copy_diag" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/auto_mode_intro"
+        android:textSize="14sp"
+        android:paddingBottom="8dp" />
+
+    <Button
+        android:id="@+id/btnRead"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:backgroundTint="@color/ink"
+        android:textColor="@color/cream_on_dark"
+        android:textSize="17sp"
+        android:text="@string/btn_read" />
+
+    <Switch
+        android:id="@+id/switchOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="8dp"
+        android:paddingBottom="4dp"
+        android:thumbTint="@color/accent_coral"
+        android:trackTint="@color/accent_coral_track"
+        android:text="@string/switch_overlay"
+        android:textSize="14sp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="12dp"
+        android:fontFamily="sans-serif-condensed"
+        android:letterSpacing="0.03"
+        android:text="@string/fixed_target_label"
+        android:textSize="15sp" />
+
+    <EditText
+        android:id="@+id/targetPackage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="@string/target_package_hint"
+        android:inputType="textNoSuggestions"
+        android:singleLine="true"
+        android:textSize="14sp" />
+
+    <Switch
+        android:id="@+id/switchFixedTarget"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:thumbTint="@color/accent_coral"
+        android:trackTint="@color/accent_coral_track"
+        android:text="@string/switch_fixed_target"
+        android:textSize="14sp" />
+
+    <Button
+        android:id="@+id/btnAdoptFocus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:backgroundTint="@color/accent_coral"
+        android:textColor="@color/on_accent"
+        android:text="@string/btn_adopt_focus" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
+
+        <Button
+            android:id="@+id/btnCopy"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/accent_coral"
+            android:textColor="@color/on_accent"
+            android:text="@string/btn_copy" />
+
+        <Button
+            android:id="@+id/btnShare"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/accent_coral"
+            android:textColor="@color/on_accent"
+            android:text="@string/btn_share" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:background="@drawable/block_background">
+
+        <TextView
+            android:id="@+id/output"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="10dp"
+            android:textIsSelectable="true"
+            android:textSize="14sp"
+            android:text="" />
+    </ScrollView>
+
+    <!-- Update-Hinweis (nur sichtbar, wenn UpdateChecker eine neuere
+         Version meldet; sonst GONE und komplett still) -->
+    <LinearLayout
+        android:id="@+id/updateBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/block_background"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/updateText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnOpenUpdate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="@color/accent_coral"
+            android:textColor="@color/on_accent"
+            android:text="@string/update_btn_open" />
+    </LinearLayout>
+
+    <!-- Hoss-Labs-Logo als Fußzeile (seit v1.9 das quadratische
+         Leder-Logo statt des alten Querformats — deshalb groesser) -->
+    <ImageView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="10dp"
+        android:adjustViewBounds="true"
+        android:maxWidth="120dp"
+        android:maxHeight="120dp"
+        android:scaleType="fitCenter"
+        android:contentDescription="@string/logo_description"
+        android:src="@drawable/hoss_labs_logo" />
+
+</LinearLayout>
+</ScrollView>

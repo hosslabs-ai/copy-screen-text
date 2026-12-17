@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Runder Hintergrund der schwebenden Schaltfläche (Floating Bubble):
+     Korallenrot mit dunkler Kontur, passend zum hellen App-Design. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/accent_coral" />
+    <stroke
+        android:width="2dp"
+        android:color="@color/ink" />
+</shape>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Design „Variante C — Druckwerkstatt / Paper-Launcher-Ästhetik":
+         warmes Creme-Papier, Tinte fast schwarz, Akzent weiches Korallenrot. -->
+    <color name="paper_cream">#F4EDD8</color>
+    <color name="paper_block">#FBF7EA</color>
+    <color name="paper_deep">#E7DCC0</color>
+    <color name="ink">#26221C</color>
+    <color name="ink_soft">#6E6252</color>
+    <color name="accent_coral">#DE6B64</color>
+    <color name="accent_coral_track">#66DE6B64</color>
+    <color name="on_accent">#2B2320</color>
+    <color name="cream_on_dark">#FBF6E7</color>
+</resources>

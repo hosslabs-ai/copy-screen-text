@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Helles Letterpress-Theme: Creme-Papier, dunkle Tinte, Korallenrot.
+         Keine dunklen Flächen; Status- und Navigationsleiste hell mit
+         dunklen Symbolen. Überschriften/Buttons in schmaler Kapitälchen-
+         Schrift (sans-serif-condensed, Oswald-artig). -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light">
+        <item name="android:colorPrimary">@color/paper_cream</item>
+        <item name="android:colorPrimaryDark">@color/paper_deep</item>
+        <item name="android:colorAccent">@color/accent_coral</item>
+        <item name="android:windowBackground">@color/paper_cream</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/ink_soft</item>
+        <item name="android:statusBarColor">@color/paper_cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/paper_cream</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:buttonStyle">@style/CstButton</item>
+    </style>
+
+    <style name="CstButton" parent="@android:style/Widget.Material.Button">
+        <item name="android:fontFamily">sans-serif-condensed</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.03</item>
+    </style>
+</resources>

@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CST — Copy Screen Text. Default language: English.
+         German lives in values-de/strings.xml. -->
+
+    <string name="cst_title">CST — Copy Screen Text</string>
+    <string name="author_byline">Author: Hoss Labs</string>
+    <string name="logo_description">Hoss Labs logo</string>
+    <string name="a11y_service_description">Only when the user asks, reads the text of the currently active window (no images) and copies it to the clipboard. No data is collected or sent.</string>
+
+    <!-- First-start language dialog (title is deliberately bilingual) -->
+    <string name="lang_dialog_title">Sprache / Language</string>
+
+    <!-- Main screen -->
+    <string name="status_placeholder">Status: …</string>
+    <string name="read_mode_label">Read mode:</string>
+    <string name="switch_mode_a11y">Accessibility instead of Shizuku</string>
+    <string name="a11y_status_placeholder">Accessibility: …</string>
+    <string name="a11y_status_line">Accessibility: %1$s</string>
+    <string name="state_active">active</string>
+    <string name="state_inactive">not active</string>
+    <string name="btn_enable_a11y">Enable accessibility service</string>
+    <string name="modes_help">Both modes read the same window text: Shizuku needs the Shizuku app running with access granted; the accessibility service runs without an extra app but must be switched on once in Settings. Note for Android 13+: For apps installed via APK, you may first need to enable “Allow restricted settings” in the app info (⋮ menu), otherwise the accessibility service cannot be switched on.</string>
+    <string name="diag_title">Connection diagnostics (Shizuku mode only):</string>
+    <string name="diag_placeholder">Diagnostics: …</string>
+    <string name="diag_hint_no_binder">No binder received — please restart the Porter/Shizuku service (the service hands its connection to known apps when it starts) and then search again.</string>
+    <string name="btn_retry_binder">Search connection again</string>
+    <string name="btn_open_manager">Open manager</string>
+    <string name="diag_log_title">Diagnostic log:</string>
+    <string name="btn_copy_diag">Copy diagnostics</string>
+    <string name="toast_diag_copied">Diagnostics copied to clipboard.</string>
+    <string name="auto_mode_intro">Auto mode is the default: the app in the foreground is read — no setup needed.</string>
+    <string name="btn_read">Read screen text</string>
+    <string name="switch_overlay">Show floating icon (copy screen text from any app)</string>
+    <string name="fixed_target_label">Optional — fixed target package (only active with the switch below):</string>
+    <string name="target_package_hint">e.g. com.revolut.revolut</string>
+    <string name="switch_fixed_target">Use fixed target (instead of auto mode)</string>
+    <string name="btn_adopt_focus">Adopt focus</string>
+    <string name="btn_copy">Copy</string>
+    <string name="btn_share">Share</string>
+
+    <!-- Update check (GitHub releases, since v1.9) -->
+    <string name="menu_check_updates">Check for updates</string>
+    <string name="update_available">New version %1$s available</string>
+    <string name="update_btn_open">Open</string>
+    <string name="toast_update_checking">Checking for updates …</string>
+    <string name="toast_update_none">No update available — Copy Screen Text is up to date.</string>
+    <string name="toast_update_not_configured">The update check is not set up yet.</string>
+    <string name="toast_update_failed">Update check failed — please check your connection.</string>
+
+    <!-- Status messages (MainActivity) -->
+    <string name="status_a11y_active">Status: Read mode accessibility — active.</string>
+    <string name="status_a11y_inactive">Status: Read mode accessibility — not active.\nPlease switch it on via “Enable accessibility service”. On Android 13+, you may first need to enable “Allow restricted settings” in the app info.</string>
+    <string name="status_shizuku_not_running">Status: Shizuku is not running.\nPlease start Shizuku (via ADB or wireless debugging) and then reopen this app.</string>
+    <string name="status_shizuku_connected">Status: Shizuku connected, permission granted.</string>
+    <string name="status_permission_denied">Status: Permission permanently denied.\nPlease grant access for Copy Screen Text in the Shizuku app under authorized apps.</string>
+    <string name="status_permission_requesting">Status: Shizuku connected, requesting permission …</string>
+    <string name="status_permission_request_failed">Status: Permission request failed: %1$s</string>
+    <string name="overlay_permission_toast">Please allow “Display over other apps” for Copy Screen Text.</string>
+    <string name="overlay_granting_via_shizuku">Status: Floating icon — setting the “Display over other apps” permission via Shizuku/Porter …</string>
+    <string name="overlay_requesting_permission">Status: Floating icon — requesting the Shizuku/Porter permission …</string>
+    <string name="overlay_connecting_porter">Status: Floating icon — connecting to Porter/Shizuku …</string>
+    <string name="overlay_fallback_status">Status: The overlay permission could not be set automatically — please allow it on the settings page that opens now.\nEngine status: %1$s</string>
+    <string name="engine_status_shizuku">Shizuku/Porter — binder: %1$s, permission: %2$s</string>
+    <string name="engine_status_a11y">Accessibility engine: %1$s</string>
+    <string name="overlay_no_engine_note">Note: The floating symbol is on, but no reading engine is ready yet — please start Shizuku/Porter and grant access. No settings page was opened.</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_line_server">Server app (%1$s) installed: %2$s</string>
+    <string name="diag_yes">yes</string>
+    <string name="diag_no">no</string>
+    <string name="diag_line_binder">Binder: %1$s</string>
+    <string name="diag_binder_alive">alive</string>
+    <string name="diag_binder_dead">no binder / dead</string>
+    <string name="diag_line_version">Server version: %1$s</string>
+    <string name="diag_line_version_unknown">Server version: not available (%1$s)</string>
+    <string name="diag_line_uid">Server UID: %1$d%2$s</string>
+    <string name="diag_uid_root"> (root)</string>
+    <string name="diag_uid_shell"> (shell/ADB)</string>
+    <string name="diag_line_uid_unknown">Server UID: not available (%1$s)</string>
+    <string name="diag_line_permission">Permission: %1$s</string>
+    <string name="diag_perm_granted">granted</string>
+    <string name="diag_perm_missing">not granted</string>
+    <string name="diag_line_permission_check_failed">Permission: could not be checked (%1$s)</string>
+    <string name="diag_line_permission_no_binder">Permission: cannot be checked without a binder</string>
+    <string name="toast_searching_connection">Searching for connection again …</string>
+    <string name="toast_server_not_installed">The app %1$s is not installed.</string>
+
+    <!-- Diagnostic log lines (since v1.11; technical protocol that the
+         user can copy into the chat — values like true/false and shell
+         output stay untranslated on purpose) -->
+    <string name="log_app_started">App started: CST v%1$s (code %2$d), Android %3$s (API %4$d), device %5$s %6$s</string>
+    <string name="log_state_line">State: mode=%1$s, binder=%2$s, permission=%3$s, overlay=%4$s</string>
+    <string name="log_flow_started">Overlay grant flow started (bubble switch on, overlay permission missing)</string>
+    <string name="log_overlay_already">Bubble switch on: overlay permission already present — starting bubble</string>
+    <string name="log_a11y_fallback">Accessibility mode: no privileged grant route — opening overlay settings</string>
+    <string name="log_binder_wait">Binder not present — waiting for Porter/Shizuku (sticky listener, timeout %1$d s) …</string>
+    <string name="log_binder_arrived">Binder arrived after %1$d ms</string>
+    <string name="log_binder_timeout">Binder still missing after %1$d ms — privileged grant impossible</string>
+    <string name="log_permission_request">Shizuku permission missing — requesting now (the dialog belongs to Porter/Shizuku) …</string>
+    <string name="log_permission_result">Permission wait finished: granted via dialog=%1$s, checkSelfPermission now=%2$s</string>
+    <string name="log_permission_timeout">No permission result within %1$d s (rationale: %2$s) — the final check decides</string>
+    <string name="log_permission_listener_failed">Could not register the permission-result listener: %1$s</string>
+    <string name="log_permission_request_failed">Permission request threw: %1$s</string>
+    <string name="log_shell_try">Trying: %1$s</string>
+    <string name="log_shell_result">Result: exit %1$d, stdout: %2$s, stderr: %3$s</string>
+    <string name="log_shell_exception">Shell call threw: %1$s</string>
+    <string name="log_overlay_after">canDrawOverlays after attempt: %1$s (checked over %2$d ms)</string>
+    <string name="log_grant_success">Overlay permission is set — the bubble can start</string>
+    <string name="log_grant_all_failed">All privileged grant attempts failed (see above) — the settings page is the last resort</string>
+    <string name="log_settings_fallback">Opening overlay settings page (fallback)</string>
+    <string name="log_copied">Diagnostics copied to clipboard by the user</string>
+
+    <!-- Reading (MainActivity) -->
+    <string name="error_a11y_not_active_output">Error: The Copy Screen Text accessibility service is not active. Please switch it on in Settings via “Enable accessibility service”.</string>
+    <string name="error_shizuku_not_running_output">Error: Shizuku is not running. Please start Shizuku first.</string>
+    <string name="error_shizuku_no_permission_output">Error: No Shizuku permission. Please approve the request above or grant access in the Shizuku app.</string>
+    <string name="adopt_status_prompt">Adopt focus: please tap into the desired window now … (runs up to 15 seconds)</string>
+    <string name="adopt_status_success">Status: Target package adopted: %1$s</string>
+    <string name="adopt_status_failed">Status: No other window detected. Please try again and tap into the desired window.</string>
+    <string name="toast_fixed_target_empty">Fixed target is empty — reading in auto mode.</string>
+    <string name="status_wait_fixed">Please tap into the target window now … (target: %1$s)</string>
+    <string name="output_wait_fixed">Waiting for the target window (%1$s) …</string>
+    <string name="error_timeout_fixed">Timed out: The target window (%1$s) was not focused within 30 seconds.\nPlease tap “Read screen text” again and then tap into the window of the target app.</string>
+    <string name="status_auto_prompt">Auto mode: please tap into the window you want to read now …</string>
+    <string name="output_wait_auto">Waiting for any other window …</string>
+    <string name="error_timeout_auto">Timed out: No other window was focused within 30 seconds.\nPlease tap “Read screen text” again and then tap into the desired window.</string>
+    <string name="status_read_note_copied">Status: %1$s and copied to clipboard.</string>
+
+    <!-- Clipboard / share -->
+    <string name="clipboard_label">Screen text</string>
+    <string name="toast_nothing_to_copy">Nothing to copy.</string>
+    <string name="toast_copied">Copied to clipboard.</string>
+    <string name="toast_nothing_to_share">Nothing to share.</string>
+    <string name="share_chooser_title">Share screen text</string>
+
+    <!-- ScreenReader (Shizuku engine) -->
+    <string name="note_read_from">Read from %1$s</string>
+    <string name="note_target_not_in_dump">Target package not found in dump — showing everything</string>
+    <string name="error_dump_failed">uiautomator dump to %1$s failed (exit %2$d): %3$s</string>
+    <string name="error_dump_unreadable">Dump file %1$s could not be read: %2$s</string>
+    <string name="error_no_text_in_tree">No text found in the UI tree. Some apps hide their content from the accessibility hierarchy.</string>
+    <string name="error_read_failed">Error while reading: %1$s</string>
+    <string name="error_tree_unreadable">The UI tree could not be read.\n%1$s</string>
+
+    <!-- A11yReaderService (accessibility engine) -->
+    <string name="error_a11y_service_inactive">The Copy Screen Text accessibility service is not active.\nPlease switch it on in the app via “Enable accessibility service”.</string>
+    <string name="error_no_active_window">No active window readable. Please tap into the window you want to read first.</string>
+    <string name="note_target_not_in_window">Target package not found in window — showing everything</string>
+    <string name="error_no_text_in_window">No text found in the window. Some apps hide their content from the accessibility hierarchy.</string>
+    <string name="error_a11y_read_failed">Error reading via the accessibility service: %1$s</string>
+
+    <!-- BubbleService -->
+    <string name="bubble_label">Copy</string>
+    <string name="notification_channel_name">Copy Screen Text icon</string>
+    <string name="notification_channel_description">Ongoing notification while the floating Copy Screen Text icon is shown.</string>
+    <string name="notification_title">Copy Screen Text</string>
+    <string name="notification_text">Copy Screen Text icon active — tap to stop</string>
+    <string name="toast_bubble_hidden">Copy Screen Text icon hidden</string>
+    <string name="toast_bubble_a11y_not_ready">Copy Screen Text: Accessibility service not active — please switch it on in the app.</string>
+    <string name="toast_bubble_shizuku_not_ready">Copy Screen Text: Shizuku not ready — please start Shizuku and grant Copy Screen Text access there.</string>
+    <string name="toast_bubble_no_foreground">Copy Screen Text: No foreground window detected.</string>
+    <string name="toast_bubble_text_prefix">Copy Screen Text: %1$s</string>
+    <string name="toast_bubble_error">Copy Screen Text error: %1$s</string>
+    <string name="error_read_failed_short">Reading failed.</string>
+
+    <!-- Bubble menu + piece selection (since v1.12) -->
+    <string name="menu_copy_all">Copy everything</string>
+    <string name="menu_pick_piece">Pick one piece</string>
+    <string name="menu_cancel">Cancel</string>
+    <string name="selection_hint">Tap the text piece you want — you can still trim it afterwards.</string>
+    <string name="selection_list_title">Choose a text piece:</string>
+    <string name="toast_piece_copied">Copied: %1$s</string>
+    <string name="toast_no_elements">Copy Screen Text: No selectable text found on this screen.</string>
+
+    <!-- Fine selection, second stage (since v1.13) -->
+    <string name="fine_title">Refine your selection:</string>
+    <string name="fine_hint">Drag the selection handles to mark exactly the part you need — or copy the whole piece below.</string>
+    <string name="fine_copy_selection">Copy selection</string>
+    <string name="fine_close">Close</string>
+    <plurals name="bubble_lines_copied">
+        <item quantity="one">Copy Screen Text: %d line copied</item>
+        <item quantity="other">Copy Screen Text: %d lines copied</item>
+    </plurals>
+</resources>

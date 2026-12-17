@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CST — Copy Screen Text. Deutsch. Die Standardwerte (Englisch)
+         liegen in values/strings.xml. -->
+
+    <string name="cst_title">CST — Copy Screen Text</string>
+    <string name="author_byline">Autor: Hoss Labs</string>
+    <string name="logo_description">Hoss-Labs-Logo</string>
+    <string name="a11y_service_description">Liest nur auf Wunsch des Nutzers den Text des gerade aktiven Fensters (keine Bilder) und kopiert ihn in die Zwischenablage. Es werden keine Daten gesammelt oder gesendet.</string>
+
+    <!-- Sprachauswahl beim ersten Start (Titel ist bewusst zweisprachig) -->
+    <string name="lang_dialog_title">Sprache / Language</string>
+
+    <!-- Hauptbildschirm -->
+    <string name="status_placeholder">Status: …</string>
+    <string name="read_mode_label">Lese-Modus:</string>
+    <string name="switch_mode_a11y">Bedienungshilfe statt Shizuku</string>
+    <string name="a11y_status_placeholder">Bedienungshilfe: …</string>
+    <string name="a11y_status_line">Bedienungshilfe: %1$s</string>
+    <string name="state_active">aktiv</string>
+    <string name="state_inactive">nicht aktiv</string>
+    <string name="btn_enable_a11y">Bedienungshilfe aktivieren</string>
+    <string name="modes_help">Die zwei Modi lesen denselben Fenster-Text: Shizuku braucht die gestartete Shizuku-App mit Freigabe; die Bedienungshilfe läuft ohne Zusatz-App, muss aber einmal in den Einstellungen eingeschaltet werden. Hinweis zu Android 13+: Bei per APK installierten Apps ggf. zuerst in den App-Infos (⋮-Menü) „Eingeschränkte Einstellungen zulassen“ aktivieren, sonst lässt sich die Bedienungshilfe nicht einschalten.</string>
+    <string name="diag_title">Verbindungsdiagnose (nur Shizuku-Modus):</string>
+    <string name="diag_placeholder">Diagnose: …</string>
+    <string name="diag_hint_no_binder">Kein Binder erhalten — bitte den Porter-/Shizuku-Dienst neu starten (der Dienst übergibt seine Verbindung beim Start an bekannte Apps) und dann erneut suchen.</string>
+    <string name="btn_retry_binder">Verbindung neu suchen</string>
+    <string name="btn_open_manager">Manager öffnen</string>
+    <string name="diag_log_title">Diagnose-Protokoll:</string>
+    <string name="btn_copy_diag">Diagnose kopieren</string>
+    <string name="toast_diag_copied">Diagnose in die Zwischenablage kopiert.</string>
+    <string name="auto_mode_intro">Standard ist der Auto-Modus: Gelesen wird die App, die gerade im Vordergrund ist — ganz ohne Voreinstellung.</string>
+    <string name="btn_read">Bildschirmtext lesen</string>
+    <string name="switch_overlay">Schwebendes Symbol anzeigen (Bildschirmtext aus jeder App kopieren)</string>
+    <string name="fixed_target_label">Optional — festes Ziel-Paket (nur mit dem Schalter darunter aktiv):</string>
+    <string name="target_package_hint">z. B. com.revolut.revolut</string>
+    <string name="switch_fixed_target">Festes Ziel verwenden (statt Auto-Modus)</string>
+    <string name="btn_adopt_focus">Fokus übernehmen</string>
+    <string name="btn_copy">Kopieren</string>
+    <string name="btn_share">Teilen</string>
+
+    <!-- Update-Prüfung (GitHub-Releases, seit v1.9) -->
+    <string name="menu_check_updates">Nach Updates suchen</string>
+    <string name="update_available">Neue Version %1$s verfügbar</string>
+    <string name="update_btn_open">Öffnen</string>
+    <string name="toast_update_checking">Suche nach Updates …</string>
+    <string name="toast_update_none">Kein Update verfügbar — Copy Screen Text ist aktuell.</string>
+    <string name="toast_update_not_configured">Die Update-Prüfung ist noch nicht eingerichtet.</string>
+    <string name="toast_update_failed">Update-Prüfung fehlgeschlagen — bitte Verbindung prüfen.</string>
+
+    <!-- Statusmeldungen (MainActivity) -->
+    <string name="status_a11y_active">Status: Lese-Modus Bedienungshilfe — aktiv.</string>
+    <string name="status_a11y_inactive">Status: Lese-Modus Bedienungshilfe — nicht aktiv.\nBitte über „Bedienungshilfe aktivieren“ einschalten. Bei Android 13+ ggf. vorher in den App-Infos „Eingeschränkte Einstellungen zulassen“ aktivieren.</string>
+    <string name="status_shizuku_not_running">Status: Shizuku läuft nicht.\nBitte Shizuku starten (per ADB oder kabellosem Debugging) und diese App danach erneut öffnen.</string>
+    <string name="status_shizuku_connected">Status: Shizuku verbunden, Berechtigung erteilt.</string>
+    <string name="status_permission_denied">Status: Berechtigung wurde dauerhaft abgelehnt.\nBitte in der Shizuku-App unter den autorisierten Apps für Copy Screen Text die Erlaubnis erteilen.</string>
+    <string name="status_permission_requesting">Status: Shizuku verbunden, Berechtigung wird angefragt …</string>
+    <string name="status_permission_request_failed">Status: Berechtigungsanfrage fehlgeschlagen: %1$s</string>
+    <string name="overlay_permission_toast">Bitte „Über anderen Apps einblenden“ für Copy Screen Text erlauben.</string>
+    <string name="overlay_granting_via_shizuku">Status: Schwebendes Symbol — die Erlaubnis „Über anderen Apps einblenden“ wird per Shizuku/Porter gesetzt …</string>
+    <string name="overlay_requesting_permission">Status: Schwebendes Symbol — die Shizuku-/Porter-Berechtigung wird angefragt …</string>
+    <string name="overlay_connecting_porter">Status: Schwebendes Symbol — verbinde mit Porter/Shizuku …</string>
+    <string name="overlay_fallback_status">Status: Die Overlay-Erlaubnis ließ sich nicht automatisch setzen — bitte auf der Einstellungsseite erlauben, die sich jetzt öffnet.\nEngine-Status: %1$s</string>
+    <string name="engine_status_shizuku">Shizuku/Porter — Binder: %1$s, Berechtigung: %2$s</string>
+    <string name="engine_status_a11y">Bedienungshilfe-Engine: %1$s</string>
+    <string name="overlay_no_engine_note">Hinweis: Das schwebende Symbol ist an, aber noch keine Lese-Engine bereit — bitte Shizuku/Porter starten und den Zugriff freigeben. Es wurde keine Einstellungsseite geöffnet.</string>
+
+    <!-- Diagnose -->
+    <string name="diag_line_server">Server-App (%1$s) installiert: %2$s</string>
+    <string name="diag_yes">ja</string>
+    <string name="diag_no">nein</string>
+    <string name="diag_line_binder">Binder: %1$s</string>
+    <string name="diag_binder_alive">lebendig</string>
+    <string name="diag_binder_dead">kein Binder / tot</string>
+    <string name="diag_line_version">Server-Version: %1$s</string>
+    <string name="diag_line_version_unknown">Server-Version: nicht abfragbar (%1$s)</string>
+    <string name="diag_line_uid">Server-UID: %1$d%2$s</string>
+    <string name="diag_uid_root"> (Root)</string>
+    <string name="diag_uid_shell"> (Shell/ADB)</string>
+    <string name="diag_line_uid_unknown">Server-UID: nicht abfragbar (%1$s)</string>
+    <string name="diag_line_permission">Berechtigung: %1$s</string>
+    <string name="diag_perm_granted">erteilt</string>
+    <string name="diag_perm_missing">nicht erteilt</string>
+    <string name="diag_line_permission_check_failed">Berechtigung: nicht prüfbar (%1$s)</string>
+    <string name="diag_line_permission_no_binder">Berechtigung: ohne Binder nicht prüfbar</string>
+    <string name="toast_searching_connection">Verbindung wird neu gesucht …</string>
+    <string name="toast_server_not_installed">Die App %1$s ist nicht installiert.</string>
+
+    <!-- Diagnose-Protokoll-Zeilen (seit v1.11; technisches Protokoll,
+         das der Nutzer in den Chat einfügen kann — Werte wie true/false
+         und Shell-Ausgaben bleiben bewusst unübersetzt) -->
+    <string name="log_app_started">App-Start: CST v%1$s (Code %2$d), Android %3$s (API %4$d), Gerät %5$s %6$s</string>
+    <string name="log_state_line">Zustand: Modus=%1$s, Binder=%2$s, Berechtigung=%3$s, Overlay=%4$s</string>
+    <string name="log_flow_started">Overlay-Grant-Ablauf gestartet (Bubble-Schalter an, Overlay-Erlaubnis fehlt)</string>
+    <string name="log_overlay_already">Bubble-Schalter an: Overlay-Erlaubnis bereits vorhanden — Symbol startet</string>
+    <string name="log_a11y_fallback">Bedienungshilfe-Modus: kein privilegierter Weg — Overlay-Einstellungen werden geöffnet</string>
+    <string name="log_binder_wait">Binder nicht da — warte auf Porter/Shizuku (Sticky-Listener, Timeout %1$d s) …</string>
+    <string name="log_binder_arrived">Binder nach %1$d ms eingetroffen</string>
+    <string name="log_binder_timeout">Binder nach %1$d ms immer noch nicht da — privilegiertes Setzen unmöglich</string>
+    <string name="log_permission_request">Shizuku-Berechtigung fehlt — wird jetzt angefragt (der Dialog gehört zu Porter/Shizuku) …</string>
+    <string name="log_permission_result">Warten auf Berechtigung beendet: per Dialog erteilt=%1$s, checkSelfPermission jetzt=%2$s</string>
+    <string name="log_permission_timeout">Kein Berechtigungs-Ergebnis innerhalb von %1$d s (Rationale: %2$s) — es zählt die Schlussprüfung</string>
+    <string name="log_permission_listener_failed">Ergebnis-Listener für die Berechtigung konnte nicht registriert werden: %1$s</string>
+    <string name="log_permission_request_failed">Berechtigungsanfrage warf eine Ausnahme: %1$s</string>
+    <string name="log_shell_try">Versuch: %1$s</string>
+    <string name="log_shell_result">Ergebnis: Exit %1$d, stdout: %2$s, stderr: %3$s</string>
+    <string name="log_shell_exception">Shell-Aufruf warf eine Ausnahme: %1$s</string>
+    <string name="log_overlay_after">canDrawOverlays nach dem Versuch: %1$s (geprüft über %2$d ms)</string>
+    <string name="log_grant_success">Overlay-Erlaubnis ist gesetzt — das Symbol kann starten</string>
+    <string name="log_grant_all_failed">Alle privilegierten Setz-Versuche gescheitert (siehe oben) — die Einstellungsseite ist der letzte Ausweg</string>
+    <string name="log_settings_fallback">Overlay-Einstellungsseite wird geöffnet (Fallback)</string>
+    <string name="log_copied">Diagnose vom Nutzer in die Zwischenablage kopiert</string>
+
+    <!-- Lesen (MainActivity) -->
+    <string name="error_a11y_not_active_output">Fehler: Die Bedienungshilfe von Copy Screen Text ist nicht aktiv. Bitte über „Bedienungshilfe aktivieren“ in den Einstellungen einschalten.</string>
+    <string name="error_shizuku_not_running_output">Fehler: Shizuku läuft nicht. Bitte Shizuku zuerst starten.</string>
+    <string name="error_shizuku_no_permission_output">Fehler: Keine Shizuku-Berechtigung. Bitte die Anfrage oben erlauben bzw. in der Shizuku-App freigeben.</string>
+    <string name="adopt_status_prompt">Fokus übernehmen: Bitte jetzt in das gewünschte Fenster tippen … (läuft bis zu 15 Sekunden)</string>
+    <string name="adopt_status_success">Status: Ziel-Paket übernommen: %1$s</string>
+    <string name="adopt_status_failed">Status: Kein fremdes Fenster erkannt. Bitte erneut versuchen und in das gewünschte Fenster tippen.</string>
+    <string name="toast_fixed_target_empty">Festes Ziel ist leer — es wird im Auto-Modus gelesen.</string>
+    <string name="status_wait_fixed">Bitte jetzt in das Zielfenster tippen … (Ziel: %1$s)</string>
+    <string name="output_wait_fixed">Warte auf das Zielfenster (%1$s) …</string>
+    <string name="error_timeout_fixed">Zeit abgelaufen: Das Zielfenster (%1$s) wurde innerhalb von 30 Sekunden nicht fokussiert.\nBitte erneut auf „Bildschirmtext lesen“ tippen und dann in das Fenster der Ziel-App tippen.</string>
+    <string name="status_auto_prompt">Auto-Modus: Bitte jetzt in das Fenster tippen, das gelesen werden soll …</string>
+    <string name="output_wait_auto">Warte auf ein beliebiges anderes Fenster …</string>
+    <string name="error_timeout_auto">Zeit abgelaufen: Innerhalb von 30 Sekunden wurde kein anderes Fenster fokussiert.\nBitte erneut auf „Bildschirmtext lesen“ tippen und dann in das gewünschte Fenster tippen.</string>
+    <string name="status_read_note_copied">Status: %1$s und in Zwischenablage kopiert.</string>
+
+    <!-- Zwischenablage / Teilen -->
+    <string name="clipboard_label">Bildschirmtext</string>
+    <string name="toast_nothing_to_copy">Nichts zu kopieren.</string>
+    <string name="toast_copied">In Zwischenablage kopiert.</string>
+    <string name="toast_nothing_to_share">Nichts zu teilen.</string>
+    <string name="share_chooser_title">Bildschirmtext teilen</string>
+
+    <!-- ScreenReader (Shizuku-Engine) -->
+    <string name="note_read_from">Gelesen aus %1$s</string>
+    <string name="note_target_not_in_dump">Zielpaket nicht im Dump gefunden — zeige alles</string>
+    <string name="error_dump_failed">uiautomator dump auf %1$s fehlgeschlagen (Exit %2$d): %3$s</string>
+    <string name="error_dump_unreadable">Dump-Datei %1$s konnte nicht gelesen werden: %2$s</string>
+    <string name="error_no_text_in_tree">Kein Text im UI-Baum gefunden. Manche Apps verstecken ihre Inhalte vor der Bedienungshilfen-Hierarchie.</string>
+    <string name="error_read_failed">Fehler beim Lesen: %1$s</string>
+    <string name="error_tree_unreadable">Der UI-Baum konnte nicht ausgelesen werden.\n%1$s</string>
+
+    <!-- A11yReaderService (Bedienungshilfen-Engine) -->
+    <string name="error_a11y_service_inactive">Die Bedienungshilfe von Copy Screen Text ist nicht aktiv.\nBitte in der App über „Bedienungshilfe aktivieren“ einschalten.</string>
+    <string name="error_no_active_window">Kein aktives Fenster lesbar. Bitte zuerst in das Fenster tippen, das gelesen werden soll.</string>
+    <string name="note_target_not_in_window">Zielpaket nicht im Fenster gefunden — zeige alles</string>
+    <string name="error_no_text_in_window">Kein Text im Fenster gefunden. Manche Apps verstecken ihre Inhalte vor der Bedienungshilfen-Hierarchie.</string>
+    <string name="error_a11y_read_failed">Fehler beim Lesen über die Bedienungshilfe: %1$s</string>
+
+    <!-- BubbleService -->
+    <string name="bubble_label">Copy</string>
+    <string name="notification_channel_name">Copy Screen Text-Symbol</string>
+    <string name="notification_channel_description">Dauer-Benachrichtigung, solange das schwebende Copy Screen Text-Symbol eingeblendet ist.</string>
+    <string name="notification_title">Copy Screen Text</string>
+    <string name="notification_text">Copy Screen Text-Symbol aktiv — antippen zum Beenden</string>
+    <string name="toast_bubble_hidden">Copy Screen Text-Symbol ausgeblendet</string>
+    <string name="toast_bubble_a11y_not_ready">Copy Screen Text: Bedienungshilfe nicht aktiv — bitte in der App einschalten.</string>
+    <string name="toast_bubble_shizuku_not_ready">Copy Screen Text: Shizuku nicht bereit — bitte Shizuku starten und Copy Screen Text dort freigeben.</string>
+    <string name="toast_bubble_no_foreground">Copy Screen Text: Kein Vordergrund-Fenster erkannt.</string>
+    <string name="toast_bubble_text_prefix">Copy Screen Text: %1$s</string>
+    <string name="toast_bubble_error">Copy Screen Text-Fehler: %1$s</string>
+    <string name="error_read_failed_short">Lesen fehlgeschlagen.</string>
+
+    <!-- Blasen-Menü + Stück-Auswahl (seit v1.12) -->
+    <string name="menu_copy_all">Alles kopieren</string>
+    <string name="menu_pick_piece">Stück wählen</string>
+    <string name="menu_cancel">Abbrechen</string>
+    <string name="selection_hint">Tippe auf das Textstück, das du haben willst — zurechtschneiden kannst du es danach.</string>
+    <string name="selection_list_title">Textstück auswählen:</string>
+    <string name="toast_piece_copied">Kopiert: %1$s</string>
+    <string name="toast_no_elements">Copy Screen Text: Kein auswählbarer Text auf diesem Bildschirm gefunden.</string>
+
+    <!-- Feinauswahl, zweite Stufe (seit v1.13) -->
+    <string name="fine_title">Auswahl verfeinern:</string>
+    <string name="fine_hint">Ziehe die Auswahlgriffe auf genau den Teil, den du brauchst — oder kopiere unten gleich das ganze Stück.</string>
+    <string name="fine_copy_selection">Markierung kopieren</string>
+    <string name="fine_close">Schliessen</string>
+    <plurals name="bubble_lines_copied">
+        <item quantity="one">Copy Screen Text: %d Zeile kopiert</item>
+        <item quantity="other">Copy Screen Text: %d Zeilen kopiert</item>
+    </plurals>
+</resources>

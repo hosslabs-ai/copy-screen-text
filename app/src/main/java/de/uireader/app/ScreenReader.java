@@ -1,0 +1,521 @@
+package de.uireader.app;
+
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.graphics.Rect;
+import android.util.Xml;
+
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import rikka.shizuku.Shizuku;
+
+/**
+ * Gemeinsame Lese-Logik von UIReader: Fokus-Ermittlung und Auslesen des
+ * UI-Baums per Shizuku-Shell. Wird von der MainActivity (Lesen mit
+ * Fokus-Polling) und vom BubbleService (Lesen per schwebendem Symbol,
+ * Auto-Modus auf das aktuelle Vordergrund-Fenster) genutzt.
+ *
+ * Grundprinzip: UIReader liest den Text eines Fensters aus der
+ * Bedienungshilfen-Hierarchie (uiautomator dump) statt ein Bildschirmfoto
+ * zu machen. Dadurch funktioniert es auch in Apps, die Screenshots per
+ * FLAG_SECURE sperren — die Sperre blockiert die Bildaufnahme, nicht die
+ * Text-Knoten. Die App ist allgemein gehalten: Jede App / jedes Fenster
+ * kann gelesen werden, es gibt keine Bindung an eine bestimmte Ziel-App.
+ */
+public final class ScreenReader {
+
+    // SharedPreferences (von Activity und Service gemeinsam genutzt)
+    public static final String PREFS_NAME = "uireader";
+    /** Festes Ziel-Paket (nur relevant, wenn PREF_USE_FIXED_TARGET aktiv). */
+    public static final String PREF_TARGET_PACKAGE = "target_package";
+    /** true = festes Ziel-Paket verwenden; false = Auto-Modus (Standard). */
+    public static final String PREF_USE_FIXED_TARGET = "use_fixed_target";
+    /** Letztes Leseergebnis; die Activity zeigt es beim Öffnen im Textfeld. */
+    public static final String PREF_LAST_RESULT = "last_result";
+    /** Gewählter Lese-Modus: MODE_SHIZUKU oder MODE_A11Y. */
+    public static final String PREF_READ_MODE = "read_mode";
+    /** Lese-Modus Shizuku: uiautomator dump per Shizuku-Shell (wie bisher). */
+    public static final String MODE_SHIZUKU = "shizuku";
+    /** Lese-Modus Bedienungshilfe: eigener AccessibilityService (A11yReaderService). */
+    public static final String MODE_A11Y = "a11y";
+
+    private static final String[] DUMP_PATHS = {
+            "/sdcard/window_dump.xml",
+            "/data/local/tmp/window_dump.xml"
+    };
+
+    /** „u0 com.example.app/..." in dumpsys-Zeilen -> Paketname davor. */
+    private static final Pattern USER_PACKAGE =
+            Pattern.compile("\\bu0\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
+
+    private ScreenReader() {
+    }
+
+    // ------------------------------------------------------------------
+    // Lese-Modus (Shizuku / Bedienungshilfe) — Dispatch
+    // ------------------------------------------------------------------
+
+    /** Aktuell gewählter Lese-Modus; Standard ist Shizuku (wie bis v1.2). */
+    public static String getReadMode(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(PREF_READ_MODE, MODE_SHIZUKU);
+    }
+
+    /** Ist der Bedienungshilfe-Modus gewählt? */
+    public static boolean isA11yMode(Context context) {
+        return MODE_A11Y.equals(getReadMode(context));
+    }
+
+    /** Ist die Engine des gewählten Modus einsatzbereit? */
+    public static boolean isEngineReady(Context context) {
+        return isA11yMode(context) ? A11yReaderService.isActive() : isShizukuReady();
+    }
+
+    /**
+     * Paket des aktuell fokussierten/aktiven Fensters im gewählten Modus,
+     * oder null. Im Shizuku-Modus per dumpsys, im Bedienungshilfe-Modus
+     * über die Wurzel des aktiven Fensters.
+     */
+    public static String getForegroundPackage(Context context) {
+        return isA11yMode(context)
+                ? A11yReaderService.getActivePackage()
+                : getFocusedPackage();
+    }
+
+    /** Liest den Fenster-Text im gewählten Modus (gleiche Filterlogik). */
+    public static ReadResult readText(Context context, String target) {
+        return isA11yMode(context)
+                ? A11yReaderService.readWindowText(context, target)
+                : dumpAndExtractText(context, target);
+    }
+
+    // ------------------------------------------------------------------
+    // Element-Lesen (Texte + Bildschirm-Grenzen) für die Stück-Auswahl
+    // ------------------------------------------------------------------
+
+    /**
+     * Ein einzelnes Textelement des Fensters samt seiner Grenzen in
+     * Bildschirm-Koordinaten. Die Grenzen stammen im Shizuku-Modus aus
+     * dem bounds-Attribut des uiautomator-Dumps, im Bedienungshilfe-
+     * Modus aus {@code getBoundsInScreen()}. Fehlen sie ausnahmsweise
+     * (leere Geometrie), ist {@link #bounds} null — die Stück-Auswahl
+     * fällt dann auf eine Auswahlliste zurück.
+     */
+    public static class TextElement {
+        public final String text;
+        /** Grenzen in Bildschirm-Koordinaten; null, wenn keine vorliegen. */
+        public final Rect bounds;
+
+        public TextElement(String text, Rect bounds) {
+            this.text = text;
+            this.bounds = bounds;
+        }
+
+        /** Hat das Element eine brauchbare Bildschirm-Fläche? */
+        public boolean hasBounds() {
+            return bounds != null && bounds.width() > 0 && bounds.height() > 0;
+        }
+    }
+
+    /** Ergebnis des Element-Lesens: Elementliste bei Erfolg, Fehlertext sonst. */
+    public static class ElementsResult {
+        /** Gelesene Elemente in Dokumentreihenfolge; null bei Fehler. */
+        public final List<TextElement> elements;
+        /** Fehlertext; null bei Erfolg. */
+        public final String error;
+        /**
+         * Grenzen des Wurzelknotens des gelesenen Fensters (Bildschirm-
+         * Koordinaten), null wenn keine vorliegen. Dient der Diagnose
+         * des Koordinatenraums: Zusammen mit der Anzeigegrösse und dem
+         * gemessenen Overlay-Ursprung zeigt der Wert im Diagnose-
+         * Protokoll, ob die Knotengrenzen den ganzen Bildschirm
+         * abdecken oder in einem versetzten/skalierten Raum liegen.
+         */
+        public final Rect rootBounds;
+
+        private ElementsResult(List<TextElement> elements, String error, Rect rootBounds) {
+            this.elements = elements;
+            this.error = error;
+            this.rootBounds = rootBounds;
+        }
+
+        static ElementsResult success(List<TextElement> elements, Rect rootBounds) {
+            return new ElementsResult(elements, null, rootBounds);
+        }
+
+        static ElementsResult failure(String error) {
+            return new ElementsResult(null, error, null);
+        }
+    }
+
+    /**
+     * Liest die Textelemente des Fensters (mit Grenzen) im gewählten
+     * Modus. Filterlogik wie beim Text-Lesen: Ziel-Paket bevorzugt,
+     * sonst alle Elemente des Fensters.
+     */
+    public static ElementsResult readElements(Context context, String target) {
+        return isA11yMode(context)
+                ? A11yReaderService.readWindowElements(context, target)
+                : dumpAndExtractElements(context, target);
+    }
+
+    // ------------------------------------------------------------------
+    // Shizuku
+    // ------------------------------------------------------------------
+
+    /** Shizuku läuft und UIReader ist dort autorisiert. */
+    public static boolean isShizukuReady() {
+        try {
+            return Shizuku.pingBinder()
+                    && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Fokus-Ermittlung
+    // ------------------------------------------------------------------
+
+    /**
+     * Paket des aktuell fokussierten Fensters, oder null, wenn gerade
+     * keines ermittelt werden kann (z. B. Sperrbildschirm).
+     * Quelle 1: dumpsys window windows (mCurrentFocus / mFocusedApp).
+     * Quelle 2 (Fallback): dumpsys activity activities (ResumedActivity).
+     */
+    public static String getFocusedPackage() {
+        try {
+            ShellResult win = runShell("dumpsys window windows");
+            String pkg = extractFocusPackage(win.stdout, "mCurrentFocus", "mFocusedApp");
+            if (pkg != null) {
+                return pkg;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            ShellResult act = runShell("dumpsys activity activities");
+            return extractFocusPackage(act.stdout, "ResumedActivity", "mResumedActivity");
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String extractFocusPackage(String dump, String... markers) {
+        if (dump == null) {
+            return null;
+        }
+        for (String line : dump.split("\n")) {
+            for (String marker : markers) {
+                if (line.contains(marker)) {
+                    Matcher m = USER_PACKAGE.matcher(line);
+                    if (m.find()) {
+                        return m.group(1);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Lesen
+    // ------------------------------------------------------------------
+
+    public static class ReadResult {
+        /** Gelesener Text; null bei Fehler. */
+        public final String text;
+        /** Erfolgsvermerk (z. B. „Gelesen aus <paket>"); null bei Fehler. */
+        public final String note;
+        /** Fehlertext; null bei Erfolg. */
+        public final String error;
+        /** Anzahl der Zeilen im Text (0 bei Fehler). */
+        public final int lineCount;
+
+        private ReadResult(String text, String note, String error) {
+            this.text = text;
+            this.note = note;
+            this.error = error;
+            this.lineCount = text == null || text.isEmpty()
+                    ? 0 : text.split("\n").length;
+        }
+
+        static ReadResult success(String text, String note) {
+            return new ReadResult(text, note, null);
+        }
+
+        static ReadResult failure(String error) {
+            return new ReadResult(null, null, error);
+        }
+    }
+
+    /**
+     * Führt den uiautomator-Dump aus und extrahiert die Text-Knoten des
+     * angegebenen Pakets. Findet sich kein einziger Knoten dieses Pakets
+     * (z. B. weil der Dump in geteilter Ansicht nur das andere Fenster
+     * enthält), werden ersatzweise alle Knoten übernommen und der
+     * Erfolgsvermerk weist darauf hin.
+     */
+    public static ReadResult dumpAndExtractText(Context context, String target) {
+        String lastError = null;
+        for (String path : DUMP_PATHS) {
+            try {
+                // 1) Dump schreiben
+                ShellResult dump = runShell("uiautomator dump " + path);
+                if (dump.exitCode != 0) {
+                    lastError = context.getString(R.string.error_dump_failed,
+                            path, dump.exitCode, dump.combined.trim());
+                    continue;
+                }
+                // 2) Datei per cat auslesen (kein Storage-Zugriff der App nötig)
+                ShellResult cat = runShell("cat " + path);
+                if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
+                    lastError = context.getString(R.string.error_dump_unreadable,
+                            path, cat.combined.trim());
+                    continue;
+                }
+                List<String> targetTexts = extractTexts(cat.stdout, target);
+                if (!targetTexts.isEmpty()) {
+                    return ReadResult.success(String.join("\n", targetTexts),
+                            context.getString(R.string.note_read_from, target));
+                }
+                List<String> allTexts = extractTexts(cat.stdout, null);
+                if (allTexts.isEmpty()) {
+                    return ReadResult.failure(
+                            context.getString(R.string.error_no_text_in_tree));
+                }
+                return ReadResult.success(String.join("\n", allTexts),
+                        context.getString(R.string.note_target_not_in_dump));
+            } catch (Throwable t) {
+                lastError = context.getString(R.string.error_read_failed, t.getMessage());
+            }
+        }
+        return ReadResult.failure(context.getString(R.string.error_tree_unreadable,
+                lastError != null ? lastError : ""));
+    }
+
+    /**
+     * Alle text-Attribute in Dokumentreihenfolge; Folge-Duplikate werden
+     * zusammengefasst. Ist packageFilter gesetzt, werden nur Knoten dieses
+     * Pakets übernommen.
+     */
+    private static List<String> extractTexts(String xml, String packageFilter) throws Exception {
+        List<String> texts = new ArrayList<>();
+        XmlPullParser parser = Xml.newPullParser();
+        parser.setInput(new StringReader(xml));
+        int event = parser.getEventType();
+        String last = null;
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                if (packageFilter == null
+                        || packageFilter.equals(parser.getAttributeValue(null, "package"))) {
+                    String value = parser.getAttributeValue(null, "text");
+                    if (value != null) {
+                        value = value.trim();
+                        if (!value.isEmpty() && !value.equals(last)) {
+                            texts.add(value);
+                            last = value;
+                        }
+                    }
+                }
+            }
+            event = parser.next();
+        }
+        return texts;
+    }
+
+    /**
+     * Wie {@link #dumpAndExtractText}, liefert aber die Textelemente
+     * samt ihrer Bildschirm-Grenzen aus dem bounds-Attribut des Dumps
+     * (für die Stück-Auswahl der schwebenden Schaltfläche).
+     */
+    public static ElementsResult dumpAndExtractElements(Context context, String target) {
+        String lastError = null;
+        for (String path : DUMP_PATHS) {
+            try {
+                ShellResult dump = runShell("uiautomator dump " + path);
+                if (dump.exitCode != 0) {
+                    lastError = context.getString(R.string.error_dump_failed,
+                            path, dump.exitCode, dump.combined.trim());
+                    continue;
+                }
+                ShellResult cat = runShell("cat " + path);
+                if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
+                    lastError = context.getString(R.string.error_dump_unreadable,
+                            path, cat.combined.trim());
+                    continue;
+                }
+                ElementExtraction targetExtraction = extractElements(cat.stdout, target);
+                if (!targetExtraction.elements.isEmpty()) {
+                    return ElementsResult.success(
+                            targetExtraction.elements, targetExtraction.rootBounds);
+                }
+                ElementExtraction allExtraction = extractElements(cat.stdout, null);
+                if (allExtraction.elements.isEmpty()) {
+                    return ElementsResult.failure(
+                            context.getString(R.string.error_no_text_in_tree));
+                }
+                return ElementsResult.success(
+                        allExtraction.elements, allExtraction.rootBounds);
+            } catch (Throwable t) {
+                lastError = context.getString(R.string.error_read_failed, t.getMessage());
+            }
+        }
+        return ElementsResult.failure(context.getString(R.string.error_tree_unreadable,
+                lastError != null ? lastError : ""));
+    }
+
+    /** bounds-Attribut des Dumps, Format „[links,oben][rechts,unten]". */
+    private static final Pattern BOUNDS_PATTERN =
+            Pattern.compile("\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
+
+    private static Rect parseBounds(String attribute) {
+        if (attribute == null) {
+            return null;
+        }
+        Matcher matcher = BOUNDS_PATTERN.matcher(attribute);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            return new Rect(
+                    Integer.parseInt(matcher.group(1)),
+                    Integer.parseInt(matcher.group(2)),
+                    Integer.parseInt(matcher.group(3)),
+                    Integer.parseInt(matcher.group(4)));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Ergebnis der Dump-Auswertung: Elemente plus Wurzelgrenzen. */
+    private static class ElementExtraction {
+        final List<TextElement> elements = new ArrayList<>();
+        /** Grenzen des ersten (Wurzel-)Knotens des Dumps; null, wenn keine. */
+        Rect rootBounds;
+    }
+
+    /**
+     * Alle Text-Knoten in Dokumentreihenfolge, jeweils mit ihren
+     * Grenzen. Folge-Duplikate mit identischem Text UND identischen
+     * Grenzen werden zusammengefasst (derselbe Text an anderer Stelle
+     * bleibt ein eigenes, antippbares Element). Ist packageFilter
+     * gesetzt, werden nur Knoten dieses Pakets übernommen. Die Grenzen
+     * des ersten Knotens (Wurzel der Hierarchie) werden unabhängig vom
+     * Filter als Diagnose-Referenz mitgeführt.
+     */
+    private static ElementExtraction extractElements(String xml, String packageFilter)
+            throws Exception {
+        ElementExtraction result = new ElementExtraction();
+        XmlPullParser parser = Xml.newPullParser();
+        parser.setInput(new StringReader(xml));
+        int event = parser.getEventType();
+        String lastText = null;
+        Rect lastBounds = null;
+        boolean rootSeen = false;
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && "node".equals(parser.getName())) {
+                if (!rootSeen) {
+                    rootSeen = true;
+                    result.rootBounds = parseBounds(
+                            parser.getAttributeValue(null, "bounds"));
+                }
+                if (packageFilter == null
+                        || packageFilter.equals(parser.getAttributeValue(null, "package"))) {
+                    String value = parser.getAttributeValue(null, "text");
+                    if (value != null) {
+                        value = value.trim();
+                        if (!value.isEmpty()) {
+                            Rect bounds = parseBounds(
+                                    parser.getAttributeValue(null, "bounds"));
+                            boolean duplicate = value.equals(lastText)
+                                    && (bounds == null ? lastBounds == null
+                                                       : bounds.equals(lastBounds));
+                            if (!duplicate) {
+                                result.elements.add(new TextElement(value, bounds));
+                                lastText = value;
+                                lastBounds = bounds;
+                            }
+                        }
+                    }
+                }
+            }
+            event = parser.next();
+        }
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Shell über Shizuku
+    // ------------------------------------------------------------------
+
+    /**
+     * Ergebnis eines Shell-Befehls über Shizuku. Seit v1.11 öffentlich
+     * und mit getrenntem stderr-Feld, damit der Overlay-Grant-Ablauf in
+     * der MainActivity Exit-Code und Fehlerausgabe auswerten und ins
+     * Diagnose-Protokoll schreiben kann (bis v1.10 wurde das Ergebnis
+     * des AppOp-Befehls gar nicht geprüft).
+     */
+    public static class ShellResult {
+        public final int exitCode;
+        public final String stdout;
+        public final String stderr;
+        public final String combined;
+
+        ShellResult(int exitCode, String stdout, String stderr) {
+            this.exitCode = exitCode;
+            this.stdout = stdout;
+            this.stderr = stderr;
+            this.combined = stdout + "\n" + stderr;
+        }
+    }
+
+    /** Führt einen Shell-Befehl über den Shizuku-Prozess aus (läuft als shell/root). */
+    public static ShellResult runShell(String command) throws Exception {
+        Process process = newShizukuProcess(new String[]{"sh", "-c", command});
+        StringBuilder out = new StringBuilder();
+        StringBuilder err = new StringBuilder();
+        Thread tOut = new Thread(() -> readInto(process, out, true));
+        Thread tErr = new Thread(() -> readInto(process, err, false));
+        tOut.start();
+        tErr.start();
+        int exit = process.waitFor();
+        tOut.join(5000);
+        tErr.join(5000);
+        return new ShellResult(exit, out.toString(), err.toString());
+    }
+
+    /**
+     * Shizuku.newProcess ist in API 13 nicht mehr öffentlich (nur noch intern),
+     * existiert aber weiterhin und liefert einen ShizukuRemoteProcess.
+     * Der offizielle schwere Weg wäre ein eigener UserService per AIDL;
+     * für dieses kleine Werkzeug genügt der reflektive Aufruf.
+     */
+    private static Process newShizukuProcess(String[] cmd) throws Exception {
+        java.lang.reflect.Method method = Shizuku.class.getDeclaredMethod(
+                "newProcess", String[].class, String[].class, String.class);
+        method.setAccessible(true);
+        return (Process) method.invoke(null, cmd, null, null);
+    }
+
+    private static void readInto(Process process, StringBuilder target, boolean stdout) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                stdout ? process.getInputStream() : process.getErrorStream(),
+                StandardCharsets.UTF_8))) {
+            char[] buf = new char[4096];
+            int n;
+            while ((n = reader.read(buf)) != -1) {
+                target.append(buf, 0, n);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+}
