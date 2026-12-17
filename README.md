@@ -43,10 +43,15 @@ normal and not a fault of the app:
   “install anyway” option) because the app declares an accessibility
   service and does not come from the Play Store. Ways around it:
   install the APK via shell (`pm install` through Shizuku/Porter, e.g.
-  with aShell You) — the Play Protect check does not apply there — or,
-  in the Play Store under Profile → Play Protect → gear icon, switch
-  off “Scan apps with Play Protect” briefly, install, and switch it
-  back on.
+  with aShell You) — the Play Protect check does not apply there — or
+  install it with the **Universal Installer** app
+  ([F-Droid](https://f-droid.org/packages/app.pwhs.universalinstaller/),
+  [GitHub](https://github.com/pass-with-high-score/universal-installer))
+  in Shizuku/Porter mode, which installs silently through the shell the
+  same way and is likewise not blocked by Play Protect — or, in the
+  Play Store under Profile → Play Protect → gear icon, switch off
+  “Scan apps with Play Protect” briefly, install, and switch it back
+  on.
 - **Shizuku or Porter:** For Shizuku mode, one of the two is enough.
   Porter (by d4rken, the SD Maid developer) is the maintained Shizuku
   fork and the recommendation for new installs. Copy Screen Text talks

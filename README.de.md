@@ -45,8 +45,13 @@ sind dabei normal und kein Fehler der App:
   deklariert und nicht aus dem Play Store kommt. Auswege: die APK per
   Shell installieren (`pm install` über Shizuku/Porter, z. B. mit
   aShell You) — dabei greift die Play-Protect-Prüfung nicht — oder
-  im Play Store unter Profil → Play Protect → Zahnrad „Apps mit Play
-  Protect scannen" kurz ausschalten, installieren und wieder
+  sie mit der App **Universal Installer**
+  ([F-Droid](https://f-droid.org/packages/app.pwhs.universalinstaller/),
+  [GitHub](https://github.com/pass-with-high-score/universal-installer))
+  im Shizuku-/Porter-Modus installieren, der still über die Shell
+  installiert und von Play Protect ebenfalls nicht blockiert wird —
+  oder im Play Store unter Profil → Play Protect → Zahnrad „Apps mit
+  Play Protect scannen" kurz ausschalten, installieren und wieder
   einschalten.
 - **Shizuku oder Porter:** Für den Shizuku-Modus genügt eine der
   beiden. Porter (vom SD-Maid-Entwickler d4rken) ist der gepflegte
