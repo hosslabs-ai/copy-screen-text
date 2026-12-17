@@ -1,0 +1,19 @@
+Copy Screen Text reads the text of the currently visible window from the UI tree (the Android accessibility hierarchy) instead of taking a screenshot. That is why it also works where screenshots are blocked by FLAG_SECURE (e.g. banking apps): the block stops image capture, not the text nodes of the interface.
+
+The app is general-purpose — it works with any app and any window. Auto mode is the default; no target app needs to be configured. The result goes to the clipboard and is also shown in the app, where it can be copied or shared.
+
+Two read modes, switchable in the app:
+
+• Shizuku mode (default): Shizuku or Porter (the maintained Shizuku fork by d4rken) must be installed and running, and Copy Screen Text needs a grant there. Reading is done via uiautomator dump. A diagnostics block shows the connection state live.
+
+• Accessibility mode: The app's own accessibility service reads the active window's tree directly — no Shizuku, no shell. The service has to be switched on once in the accessibility settings. Note for Android 13+: for apps installed via APK, "Allow restricted settings" has to be enabled in the app info first.
+
+A floating icon can be shown over other apps: tap it to read the current foreground window immediately, without switching apps. Via the icon you can also pick a single text element on the screen and trim it down to one word or a passage before copying.
+
+Limits: Password fields are masked in the UI tree and stay masked. Some apps hide nodes or deliver empty texts; then there is nothing to read. Only what the interface offers as text nodes is read — no pixels, no OCR, no bypassing encryption. Your own device, your own content, your own grant.
+
+No ads, no trackers. The only network use is an optional update check against the project's GitHub releases.
+
+The app is bilingual (German/English) and free software under the GPLv3.
+
+Author: Hoss Labs

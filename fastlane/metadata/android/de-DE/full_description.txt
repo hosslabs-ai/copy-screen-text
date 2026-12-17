@@ -1,0 +1,19 @@
+Copy Screen Text liest den Text des gerade sichtbaren Fensters aus dem UI-Baum (Android-Bedienungshilfen-Hierarchie), statt ein Bildschirmfoto zu machen. Dadurch funktioniert die App auch dort, wo Screenshots per FLAG_SECURE gesperrt sind (z. B. Banking-Apps): Die Sperre blockiert die Bildaufnahme, nicht die Text-Knoten der Oberfläche.
+
+Die App ist allgemein gehalten — sie funktioniert für jede beliebige App und jedes Fenster. Standard ist der Auto-Modus; eine bestimmte Ziel-App muss nicht voreingestellt werden. Das Ergebnis landet in der Zwischenablage und steht auch im Textfeld der App, von wo es kopiert oder geteilt werden kann.
+
+Zwei Lese-Modi, in der App umschaltbar:
+
+• Modus Shizuku (Standard): Shizuku oder Porter (der gepflegte Shizuku-Fork vom SD-Maid-Entwickler d4rken) muss installiert und gestartet sein, und Copy Screen Text braucht dort eine Freigabe. Gelesen wird per uiautomator dump. Ein Diagnose-Block zeigt den Verbindungszustand live an.
+
+• Modus Bedienungshilfe: Ein eigener Bedienungshilfen-Dienst der App liest den Baum des aktiven Fensters direkt — ganz ohne Shizuku und ohne Shell. Der Dienst muss einmal in den Bedienungshilfen-Einstellungen eingeschaltet werden. Hinweis zu Android 13+: Bei per APK installierten Apps zuerst in den App-Infos „Eingeschränkte Einstellungen zulassen" aktivieren.
+
+Per Schalter lässt sich ein schwebendes Symbol über anderen Apps einblenden: Antippen liest sofort das aktuelle Vordergrund-Fenster, ohne die App zu wechseln. Über das Symbol lässt sich auch ein einzelnes Textelement auf dem Bildschirm wählen und vor dem Kopieren auf ein Wort oder einen Abschnitt zurechtschneiden.
+
+Grenzen: Passwortfelder sind im UI-Baum maskiert und bleiben es. Manche Apps verstecken Knoten oder liefern leere Texte; dann gibt es nichts zu lesen. Gelesen wird nur, was die Oberfläche als Text-Knoten anbietet — keine Pixel, keine OCR, kein Umgehen von Verschlüsselung. Eigenes Gerät, eigene Inhalte, eigene Freigabe.
+
+Keine Werbung, keine Tracker. Die einzige Netzwerknutzung ist eine optionale Update-Prüfung gegen die GitHub-Releases des Projekts.
+
+Die App ist zweisprachig (Deutsch/Englisch) und freie Software unter der GPLv3.
+
+Autor: Hoss Labs

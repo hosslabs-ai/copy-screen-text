@@ -1,0 +1,1 @@
+Copy screen text from the UI tree — even where screenshots are blocked
