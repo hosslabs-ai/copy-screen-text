@@ -35,68 +35,11 @@
             android:name="moe.shizuku.client.V3_SUPPORT"
             android:value="true" />
 
-        <!-- ML Kit / Play Services (seit v1.14, Übersetzung). Diese
-             Einträge übernimmt sonst der Manifest-Merger aus den
-             Bibliotheks-AARs; sie stehen hier von Hand, damit auch der
-             manuelle Build sie enthält. Der Zahlenwert ist die
-             google_play_services_version der basement-Bibliothek
-             18.4.0. -->
-        <meta-data
-            android:name="com.google.android.gms.version"
-            android:value="12451000" />
-
-        <provider
-            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
-            android:authorities="${applicationId}.mlkitinitprovider"
-            android:exported="false"
-            android:initOrder="99" />
-
-        <service
-            android:name="com.google.mlkit.common.internal.MlKitComponentDiscoveryService"
-            android:directBootAware="true"
-            android:exported="false">
-            <meta-data
-                android:name="com.google.firebase.components:com.google.mlkit.common.internal.CommonComponentRegistrar"
-                android:value="com.google.firebase.components.ComponentRegistrar" />
-            <meta-data
-                android:name="com.google.firebase.components:com.google.mlkit.nl.translate.NaturalLanguageTranslateRegistrar"
-                android:value="com.google.firebase.components.ComponentRegistrar" />
-            <meta-data
-                android:name="com.google.firebase.components:com.google.mlkit.nl.languageid.bundled.internal.ThickLanguageIdRegistrar"
-                android:value="com.google.firebase.components.ComponentRegistrar" />
-            <!-- Registriert die LanguageIdentifier-Factory (aus
-                 language-id-common); ohne diesen Eintrag liefert die
-                 Spracherkennung eine NullPointerException. Steht im
-                 Bibliotheks-Manifest von language-id-common und muss
-                 hier von Hand mitgeführt werden. -->
-            <meta-data
-                android:name="com.google.firebase.components:com.google.mlkit.nl.languageid.internal.LanguageIdRegistrar"
-                android:value="com.google.firebase.components.ComponentRegistrar" />
-        </service>
-
-        <activity
-            android:name="com.google.android.gms.common.api.GoogleApiActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- Datatransport (ML-Kit-Metrik-Kanal); Komponenten wie in den
-             Bibliotheks-Manifesten, damit die Laufzeit sie findet. -->
-        <service
-            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
-
-        <receiver
-            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
-            android:exported="false" />
-
-        <service
-            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
-            android:exported="false">
-            <meta-data
-                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
-                android:value="cct" />
-        </service>
+        <!-- ML Kit / Play Services: Die nötigen Einträge (gms.version,
+             MlKitInitProvider, Komponenten-Registrare, Datatransport)
+             fügt seit v1.15 der Gradle-Manifest-Merger aus den
+             Bibliotheken ein. Die frühere Handabschrift für den
+             manuellen Bau kollidierte mit den Bibliothekswerten. -->
 
         <activity
             android:name=".MainActivity"
