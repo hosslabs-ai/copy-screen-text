@@ -1,0 +1,6 @@
+v1.15 – Security and stability
+• Screen dump no longer stored in shared storage
+• Password fields are never copied
+• Copied text is marked sensitive (no clipboard preview)
+• History and results are excluded from cloud backup
+• No more freeze when a Shizuku command hangs

@@ -17,3 +17,5 @@ Keine Werbung, keine Tracker. Die einzige Netzwerknutzung ist eine optionale Upd
 Die App ist zweisprachig (Deutsch/Englisch) und freie Software unter der GPLv3.
 
 Autor: Hoss Labs
+
+Links: Shizuku — https://shizuku.rikka.app · Porter — https://porter.darken.eu

@@ -182,4 +182,36 @@
         <item quantity="one">Copy Screen Text: %d line copied</item>
         <item quantity="other">Copy Screen Text: %d lines copied</item>
     </plurals>
+
+    <!-- v1.14: frame selection, collect mode, scope, history, links, translation -->
+    <string name="menu_pick_frame">Pick an area (frame)</string>
+    <string name="menu_collect_pieces">Collect several pieces</string>
+    <string name="selection_hint_collect">Tap pieces to collect them — tap a collected piece again to remove it.</string>
+    <string name="collect_copy">Copy collected (%1$d)</string>
+    <string name="frame_hint">Drag a rectangle over the part you want — then fine-tune it by its corners or move it from inside, and tap OK.</string>
+    <string name="frame_ok">OK</string>
+    <string name="toast_no_text_in_frame">Copy Screen Text: No text inside the frame.</string>
+    <string name="scope_title">How much do you want to take?</string>
+    <string name="scope_this_only">Just this piece</string>
+    <string name="scope_pm5">±5 lines</string>
+    <string name="scope_to_end">From here to the end</string>
+    <string name="scope_all">Everything</string>
+    <string name="scope_working">Reading on …</string>
+    <string name="scope_stop">Stop</string>
+    <string name="toast_scope_limit">Copy Screen Text: Reading stopped at the safety limit.</string>
+    <string name="history_title">Recently copied:</string>
+    <string name="toast_recopied">Copied again.</string>
+    <string name="footer_github_line">github.com/hosslabs-ai</string>
+    <string name="links_line">Shizuku: shizuku.rikka.app · Porter: porter.darken.eu</string>
+    <string name="translate_btn">Translate</string>
+    <string name="translate_target_label">Target language:</string>
+    <string name="translate_working">Translating … (the first time, the language pack is downloaded first)</string>
+    <string name="translate_unavailable">Translation is not available on this device — it needs the Google Play services (ML Kit) on the device.</string>
+    <string name="translate_failed">Translation failed: %1$s</string>
+    <string name="translate_same_language">The text is already in the target language (%1$s).</string>
+    <string name="translate_detected">Detected language: %1$s → %2$s</string>
+    <string name="translate_no_text">Nothing to translate yet — read or pick some text first.</string>
+    <string name="translate_source_unknown">The language of this text could not be detected.</string>
+    <string name="error_target_not_in_dump">The foreground window could not be read: its text was not part of the read tree, so nothing was copied. Please try again.</string>
+    <string name="toast_window_changed">Copy Screen Text: The foreground window changed during the selection — nothing was copied. Please start the selection again.</string>
 </resources>

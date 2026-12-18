@@ -181,48 +181,13 @@ public final class UpdateChecker {
         }
     }
 
-    /** „v1.9" → „1.9" (führendes v/V und Leerzeichen entfernen). */
+    /** „v1.9" → „1.9" — seit v1.15 in TextLogic (mit Unit-Tests). */
     static String normalizeVersion(String version) {
-        if (version == null) {
-            return "";
-        }
-        String v = version.trim();
-        if (v.startsWith("v") || v.startsWith("V")) {
-            v = v.substring(1);
-        }
-        return v.trim();
+        return TextLogic.normalizeVersion(version);
     }
 
-    /**
-     * Numerischer Vergleich punktgetrennter Versionen („1.10" &gt; „1.9").
-     * Rückgabe &gt; 0, wenn a neuer ist als b; 0 bei Gleichstand.
-     */
+    /** Numerischer Versionsvergleich — seit v1.15 in TextLogic (mit Unit-Tests). */
     static int compareVersions(String a, String b) {
-        String[] partsA = normalizeVersion(a).split("\\.");
-        String[] partsB = normalizeVersion(b).split("\\.");
-        int length = Math.max(partsA.length, partsB.length);
-        for (int i = 0; i < length; i++) {
-            int numA = i < partsA.length ? leadingNumber(partsA[i]) : 0;
-            int numB = i < partsB.length ? leadingNumber(partsB[i]) : 0;
-            if (numA != numB) {
-                return Integer.compare(numA, numB);
-            }
-        }
-        return 0;
-    }
-
-    private static int leadingNumber(String part) {
-        int end = 0;
-        while (end < part.length() && Character.isDigit(part.charAt(end))) {
-            end++;
-        }
-        if (end == 0) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(part.substring(0, end));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return TextLogic.compareVersions(a, b);
     }
 }

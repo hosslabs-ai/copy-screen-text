@@ -5,8 +5,6 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -108,6 +106,33 @@ public class BubbleService extends Service {
     private View menuView;
     private View selectionView;
     private volatile boolean selecting = false;
+
+    // Auswahl-Modi (seit v1.14): Einzel-Auswahl wie bisher, Sammeln
+    // (Mehrfach-Markierung) und Bereich (verschiebbarer Rahmen).
+    private static final int MODE_SINGLE = 0;
+    private static final int MODE_COLLECT = 1;
+    private static final int MODE_FRAME = 2;
+
+    // Sitzungs-Zustand der laufenden Auswahl (seit v1.14): die zuletzt
+    // gelesenen Elemente (mit Grenzen) — Grundlage der Umfang-Auswahl
+    // (±5 / Ab hier / Alles) und des Scroll-Stichs.
+    private List<ScreenReader.TextElement> sessionElements;
+    /** Paket, aus dessen Fenster die Sitzungs-Elemente gelesen wurden
+     *  (seit v1.14.1). Die Bereichs-Auswahl prüft damit beim „OK", ob
+     *  das Vordergrund-Fenster noch dasselbe ist — sonst wird nichts
+     *  kopiert (Gerätefehler 18.12.2026: Hintergrund-Fenster gelesen). */
+    private String sessionSourcePackage;
+    /** Festes Ziel-Paket aktiv? Dann ist die Vordergrund-Prüfung aus
+     *  (das gesetzte Ziel ist dann ausdrücklich gewollt). */
+    private boolean sessionFixedTarget;
+    /** Stopp-Schalter und Lauf-Flag des Scroll-Stichs. */
+    private volatile boolean stitchStop = false;
+    private volatile boolean stitchRunning = false;
+    /** Sicherheitsgrenzen des Scroll-Stichs (endlose Feeds). */
+    private static final int MAX_STITCH_STEPS = 12;
+    private static final int MAX_STITCH_ELEMENTS = 400;
+    /** Wartezeit nach jeder Scroll-Geste, bis neu gelesen wird. */
+    private static final long STITCH_SETTLE_MS = 800;
 
     // Zustand der aktuellen Berührung (Drag / Tipp / langer Druck)
     private float downRawX;
@@ -340,17 +365,13 @@ public class BubbleService extends Service {
         });
     }
 
-    /** Text in die Zwischenablage legen und als letztes Ergebnis merken. */
+    /**
+     * Text in die Zwischenablage legen, als letztes Ergebnis merken
+     * und in den Kopier-Verlauf eintragen (seit v1.14 — alle Kopier-
+     * Wege der Blase laufen über diese eine Stelle).
+     */
     private void copyToClipboard(Context ui, String text) {
-        ClipboardManager clipboard =
-                (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText(
-                    ui.getString(R.string.clipboard_label), text));
-        }
-        getSharedPreferences(ScreenReader.PREFS_NAME, MODE_PRIVATE).edit()
-                .putString(ScreenReader.PREF_LAST_RESULT, text)
-                .apply();
+        Clips.copyScreenText(ui, text, true);
     }
 
     // ------------------------------------------------------------------
@@ -386,12 +407,22 @@ public class BubbleService extends Service {
         });
         Button pickPiece = makeMenuButton(R.string.menu_pick_piece, v -> {
             removeBubbleMenu();
-            startSelection();
+            startSelection(MODE_SINGLE);
+        });
+        Button collectPieces = makeMenuButton(R.string.menu_collect_pieces, v -> {
+            removeBubbleMenu();
+            startSelection(MODE_COLLECT);
+        });
+        Button pickFrame = makeMenuButton(R.string.menu_pick_frame, v -> {
+            removeBubbleMenu();
+            startSelection(MODE_FRAME);
         });
         Button cancel = makeMenuButton(R.string.menu_cancel, v -> removeBubbleMenu());
 
         panel.addView(copyAll, menuButtonParams(buttonHeight, gap));
         panel.addView(pickPiece, menuButtonParams(buttonHeight, gap));
+        panel.addView(collectPieces, menuButtonParams(buttonHeight, gap));
+        panel.addView(pickFrame, menuButtonParams(buttonHeight, gap));
         panel.addView(cancel, menuButtonParams(buttonHeight, 0));
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
@@ -422,7 +453,9 @@ public class BubbleService extends Service {
 
     private Button makeMenuButton(int textRes, View.OnClickListener listener) {
         Button button = new Button(this);
-        button.setText(textRes);
+        if (textRes != 0) {
+            button.setText(textRes);
+        }
         button.setTextSize(15);
         button.setBackgroundTintList(
                 ColorStateList.valueOf(getColor(R.color.accent_coral)));
@@ -478,9 +511,12 @@ public class BubbleService extends Service {
      * Ablauf: Engine und Ziel wie beim normalen Lesen bestimmen, dann
      * die Textelemente des Vordergrund-Fensters MIT Grenzen lesen.
      * Hat mindestens ein Element brauchbare Grenzen, startet das
-     * Markierungs-Overlay; sonst die Auswahlliste (Fallback).
+     * Markierungs-Overlay (im Rahmen-Modus: der Auswahl-Rahmen);
+     * sonst die Auswahlliste (Fallback; im Rahmen-Modus geht ohne
+     * Grenzen nichts). Der Modus (Einzeln / Sammeln / Rahmen) kommt
+     * aus dem Blasen-Menü.
      */
-    private void startSelection() {
+    private void startSelection(int mode) {
         if (reading || selecting) {
             return;
         }
@@ -519,11 +555,32 @@ public class BubbleService extends Service {
                 }
                 List<ScreenReader.TextElement> all = result.elements;
                 Rect rootBounds = result.rootBounds;
+                String sourcePackage = result.sourcePackage;
+                SharedPreferences prefs =
+                        getSharedPreferences(ScreenReader.PREFS_NAME, MODE_PRIVATE);
+                boolean fixedTargetActive = prefs.getBoolean(
+                        ScreenReader.PREF_USE_FIXED_TARGET, false)
+                        && prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "") != null
+                        && !prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "").isEmpty();
                 mainHandler.post(() -> {
-                    if (!bounded.isEmpty()) {
-                        showSelectionOverlay(bounded, rootBounds);
+                    sessionSourcePackage = sourcePackage;
+                    sessionFixedTarget = fixedTargetActive;
+                    if (mode == MODE_FRAME) {
+                        sessionElements = bounded;
+                        if (!bounded.isEmpty()) {
+                            showFrameOverlay(bounded, rootBounds, sourcePackage);
+                        } else {
+                            toastLong(ui.getString(R.string.toast_no_elements));
+                        }
+                    } else if (!bounded.isEmpty()) {
+                        sessionElements = bounded;
+                        showSelectionOverlay(bounded, rootBounds,
+                                mode == MODE_COLLECT, sourcePackage);
                     } else {
-                        showSelectionList(all);
+                        // Listen-Fallback: Die Umfang-Auswahl arbeitet
+                        // auf der gezeigten Liste (ohne Grenzen).
+                        sessionElements = all;
+                        showSelectionList(all, mode == MODE_COLLECT);
                     }
                 });
             } catch (Throwable t) {
@@ -548,7 +605,8 @@ public class BubbleService extends Service {
      * Diagnose-Protokoll geschrieben.
      */
     private void showSelectionOverlay(List<ScreenReader.TextElement> elements,
-                                      Rect rootBounds) {
+                                      Rect rootBounds, boolean collect,
+                                      String sourcePackage) {
         selecting = true;
         if (bubbleView != null) {
             bubbleView.setVisibility(View.INVISIBLE);
@@ -558,6 +616,7 @@ public class BubbleService extends Service {
         FrameLayout container = new FrameLayout(this);
         SelectionOverlayView marks = new SelectionOverlayView(this);
         marks.setElements(elements);
+        marks.setCollectMode(collect);
         marks.setOnPickListener(this::onElementPicked);
         container.addView(marks, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -571,11 +630,31 @@ public class BubbleService extends Service {
         bar.setPadding(pad, pad, pad, pad);
 
         TextView hint = new TextView(this);
-        hint.setText(R.string.selection_hint);
+        hint.setText(collect
+                ? R.string.selection_hint_collect : R.string.selection_hint);
         hint.setTextSize(14);
         hint.setTextColor(getColor(R.color.ink));
         bar.addView(hint, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (collect) {
+            // Sammel-Leiste: „Kopieren (n)" zählt live mit und ist erst
+            // ab dem ersten gesammelten Stück aktiv.
+            Button copyCollected = makeMenuButton(0, null);
+            copyCollected.setText(getString(R.string.collect_copy, 0));
+            copyCollected.setEnabled(false);
+            copyCollected.setOnClickListener(
+                    v -> copyCollectedPieces(marks.getPicked()));
+            marks.setOnToggleListener((element, nowPicked, count) -> {
+                copyCollected.setText(getString(R.string.collect_copy, count));
+                copyCollected.setEnabled(count > 0);
+            });
+            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Math.round(44 * density));
+            copyParams.rightMargin = Math.round(6 * density);
+            bar.addView(copyCollected, copyParams);
+        }
 
         Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
         bar.addView(cancel, new LinearLayout.LayoutParams(
@@ -617,6 +696,166 @@ public class BubbleService extends Service {
                     + " Wurzel=" + (rootBounds != null ? rootBounds.toShortString() : "null")
                     + " Anzeige=" + dm.widthPixels + "x" + dm.heightPixels
                     + " Elemente=" + elements.size()
+                    + " Quelle=" + sourcePackage
+                    + " ErstesElement=" + first);
+        });
+    }
+
+    /**
+     * Bereichs-Auswahl (seit v1.14): Vollbild-Overlay mit dem
+     * Auswahl-Rahmen ({@link FrameSelectionView}), den der Nutzer
+     * selbst aufzieht und danach feinzieht/verschiebt, plus einer
+     * Leiste oben (Hinweis, OK, Abbrechen). „OK" sammelt alle
+     * Elemente, deren Grenzen den Rahmen schneiden, sortiert sie in
+     * Leserichtung und kopiert sie am Stück. Das Fenster ist
+     * NOT_FOCUSABLE wie das Markierungs-Overlay.
+     */
+    private void showFrameOverlay(List<ScreenReader.TextElement> elements,
+                                  Rect rootBounds, String sourcePackage) {
+        selecting = true;
+        if (bubbleView != null) {
+            bubbleView.setVisibility(View.INVISIBLE);
+        }
+        float density = getResources().getDisplayMetrics().density;
+
+        FrameLayout container = new FrameLayout(this);
+        FrameSelectionView frameView = new FrameSelectionView(this);
+        container.addView(frameView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundResource(R.drawable.block_background);
+        int pad = Math.round(8 * density);
+        bar.setPadding(pad, pad, pad, pad);
+
+        TextView hint = new TextView(this);
+        hint.setText(R.string.frame_hint);
+        hint.setTextSize(14);
+        hint.setTextColor(getColor(R.color.ink));
+        bar.addView(hint, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button ok = makeMenuButton(R.string.frame_ok, null);
+        ok.setOnClickListener(v -> {
+            Context ui = LocaleSupport.wrap(this);
+            if (!frameView.hasFrame()) {
+                // Noch kein Rechteck aufgezogen: Hinweis statt Kopie.
+                toastLong(ui.getString(R.string.frame_hint));
+                return;
+            }
+            // Fenster-Gegenprobe (seit v1.14.1): Die Elemente wurden
+            // beim Start der Auswahl gelesen. Bevor kopiert wird, wird
+            // auf dem Executor (Shell-Arbeit nie auf dem Hauptfaden —
+            // Freeze-Lektion v1.13) frisch geprüft, ob das
+            // Vordergrund-Fenster noch das gelesene ist. Ist es ein
+            // anderes, wird NICHT kopiert, sondern abgebrochen —
+            // genau der Gerätefehler vom 18.12.2026 (Rahmen über dem
+            // Installer, kopiert wurde der Vivaldi-Baum dahinter).
+            // Bei festem Ziel-Paket entfällt die Probe (gewollt).
+            Rect frame = frameView.frameOnScreen();
+            List<ScreenReader.TextElement> snapshot = new ArrayList<>(elements);
+            String readPackage = sessionSourcePackage;
+            boolean fixedTarget = sessionFixedTarget;
+            ok.setEnabled(false);
+            executor.execute(() -> {
+                if (!fixedTarget && readPackage != null) {
+                    String nowPackage = null;
+                    try {
+                        nowPackage = ScreenReader.getForegroundPackage(this);
+                    } catch (Throwable ignored) {
+                    }
+                    if (nowPackage != null && !nowPackage.equals(readPackage)) {
+                        DiagLog.log(this, "Bereichs-Auswahl abgebrochen: "
+                                + "Fensterwechsel " + readPackage + " -> " + nowPackage);
+                        mainHandler.post(() -> {
+                            toastLong(ui.getString(R.string.toast_window_changed));
+                            closeSelection();
+                        });
+                        return;
+                    }
+                }
+                List<ScreenReader.TextElement> inside = new ArrayList<>();
+                for (ScreenReader.TextElement element : snapshot) {
+                    if (element.hasBounds() && Rect.intersects(element.bounds, frame)) {
+                        inside.add(element);
+                    }
+                }
+                if (inside.isEmpty()) {
+                    mainHandler.post(() -> {
+                        ok.setEnabled(true);
+                        toastLong(ui.getString(R.string.toast_no_text_in_frame));
+                    });
+                    return;
+                }
+                List<ScreenReader.TextElement> ordered =
+                        ScreenReader.sortReadingOrder(inside);
+                StringBuilder sb = new StringBuilder();
+                for (ScreenReader.TextElement element : ordered) {
+                    if (sb.length() > 0) {
+                        sb.append('\n');
+                    }
+                    sb.append(element.text);
+                }
+                String text = sb.toString();
+                DiagLog.log(this, "Bereichs-Auswahl: Rahmen=" + frame.toShortString()
+                        + " Elemente=" + ordered.size()
+                        + " Quelle=" + readPackage);
+                mainHandler.post(() -> copyAndClose(ui, text));
+            });
+        });
+        LinearLayout.LayoutParams okParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Math.round(44 * density));
+        okParams.rightMargin = Math.round(6 * density);
+        // OK wirkt erst, wenn ein Rechteck aufgezogen ist (bis dahin
+        // abgesetzt dargestellt; der Klick zeigt dann den Hinweis).
+        ok.setAlpha(0.45f);
+        frameView.setOnFrameStateListener(() -> ok.setAlpha(1f));
+        bar.addView(ok, okParams);
+
+        Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
+        bar.addView(cancel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Math.round(44 * density)));
+
+        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        barParams.topMargin = statusBarHeightPx();
+        container.addView(bar, barParams);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 0;
+        params.y = 0;
+
+        selectionView = container;
+        windowManager.addView(selectionView, params);
+
+        // Diagnose wie beim Markierungs-Overlay (seit v1.14.1 auch
+        // hier): gemessener Fenster-Versatz, Wurzelgrenzen des
+        // gelesenen Fensters, Anzeigegrösse und das Paket, aus dem
+        // die Elemente stammen — damit lässt sich auf echter Hardware
+        // ablesen, ob wieder ein falsches Fenster gelesen wurde.
+        frameView.post(() -> {
+            int[] origin = frameView.screenOrigin();
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            String first = elements.isEmpty() || elements.get(0).bounds == null
+                    ? "null" : elements.get(0).bounds.toShortString();
+            DiagLog.log(this, "Bereichs-Overlay: Versatz=" + origin[0] + "," + origin[1]
+                    + " Wurzel=" + (rootBounds != null ? rootBounds.toShortString() : "null")
+                    + " Anzeige=" + dm.widthPixels + "x" + dm.heightPixels
+                    + " Elemente=" + elements.size()
+                    + " Quelle=" + sourcePackage
                     + " ErstesElement=" + first);
         });
     }
@@ -628,7 +867,8 @@ public class BubbleService extends Service {
      * Feinauswahl-Ansicht für diesen Text; Antippen ausserhalb der
      * Tafel oder „Abbrechen" beendet ohne zu kopieren.
      */
-    private void showSelectionList(List<ScreenReader.TextElement> elements) {
+    private void showSelectionList(List<ScreenReader.TextElement> elements,
+                                   boolean collect) {
         selecting = true;
         if (bubbleView != null) {
             bubbleView.setVisibility(View.INVISIBLE);
@@ -650,7 +890,8 @@ public class BubbleService extends Service {
         panel.setClickable(true);
 
         TextView title = new TextView(this);
-        title.setText(R.string.selection_list_title);
+        title.setText(collect
+                ? R.string.selection_hint_collect : R.string.selection_list_title);
         title.setTextSize(15);
         title.getPaint().setFakeBoldText(true);
         title.setTextColor(getColor(R.color.ink));
@@ -661,12 +902,46 @@ public class BubbleService extends Service {
             texts.add(element.text);
         }
         ListView list = new ListView(this);
-        list.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, texts));
-        list.setOnItemClickListener((parent, view, position, id) ->
-                onElementPicked(elements.get(position)));
-        panel.addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        if (collect) {
+            // Sammel-Modus ohne Grenzen: Mehrfachauswahl mit Häkchen;
+            // die Tipp-Reihenfolge führt eine eigene Liste (die
+            // ListView kennt nur den Häkchen-Zustand, nicht die Folge).
+            list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+            list.setAdapter(new ArrayAdapter<>(this,
+                    android.R.layout.simple_list_item_multiple_choice, texts));
+            List<ScreenReader.TextElement> ordered = new ArrayList<>();
+            Button copyCollected = makeMenuButton(0, null);
+            copyCollected.setText(getString(R.string.collect_copy, 0));
+            copyCollected.setEnabled(false);
+            copyCollected.setOnClickListener(v -> copyCollectedPieces(ordered));
+            list.setOnItemClickListener((parent, view, position, id) -> {
+                ScreenReader.TextElement element = elements.get(position);
+                if (list.isItemChecked(position)) {
+                    if (!ordered.contains(element)) {
+                        ordered.add(element);
+                    }
+                } else {
+                    ordered.remove(element);
+                }
+                copyCollected.setText(
+                        getString(R.string.collect_copy, ordered.size()));
+                copyCollected.setEnabled(!ordered.isEmpty());
+            });
+            panel.addView(list, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Math.round(48 * density));
+            copyParams.topMargin = Math.round(6 * density);
+            panel.addView(copyCollected, copyParams);
+        } else {
+            list.setAdapter(new ArrayAdapter<>(this,
+                    android.R.layout.simple_list_item_1, texts));
+            list.setOnItemClickListener((parent, view, position, id) ->
+                    onElementPicked(elements.get(position)));
+            panel.addView(list, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
 
         Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
         panel.addView(cancel, new LinearLayout.LayoutParams(
@@ -695,10 +970,394 @@ public class BubbleService extends Service {
      * Element angetippt (Markierungs-Overlay oder Fallback-Liste):
      * Seit v1.13 wird nicht mehr sofort kopiert — stattdessen öffnet
      * sich die Feinauswahl-Ansicht mit dem Elementtext, in der der
-     * Nutzer die Markierung noch zurechtschneiden kann.
+     * Nutzer die Markierung noch zurechtschneiden kann. Seit v1.14
+     * steht davor die Umfang-Auswahl: „Nur dies" führt wie bisher in
+     * die Feinauswahl, die anderen Umfänge erweitern den Text vorher
+     * (±5 Elemente im gelesenen Baum bzw. per Scroll-Stich darüber
+     * hinaus) und landen dann mit dem erweiterten Text dort.
      */
     private void onElementPicked(ScreenReader.TextElement element) {
-        showFineSelection(element.text);
+        showScopePanel(element);
+    }
+
+    /**
+     * Umfang-Auswahl (seit v1.14): kleine Tafel über der Auswahl mit
+     * den vier Umfängen. Das Fenster bleibt nicht-fokussierbar — die
+     * Ziel-App behält den Vordergrund, was der Scroll-Stich braucht.
+     * „Abbrechen" beendet den Auswahlmodus wie überall sonst.
+     */
+    private void showScopePanel(ScreenReader.TextElement element) {
+        removeSelectionView();
+        Context ui = LocaleSupport.wrap(this);
+        float density = getResources().getDisplayMetrics().density;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int pad = Math.round(12 * density);
+        int gap = Math.round(6 * density);
+        int buttonHeight = Math.round(48 * density);
+
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(0x66000000);
+        container.setOnClickListener(v -> closeSelection());
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundResource(R.drawable.block_background);
+        panel.setPadding(pad, pad, pad, pad);
+        panel.setClickable(true);
+
+        TextView title = new TextView(this);
+        title.setText(R.string.scope_title);
+        title.setTextSize(15);
+        title.getPaint().setFakeBoldText(true);
+        title.setTextColor(getColor(R.color.ink));
+        panel.addView(title);
+
+        List<ScreenReader.TextElement> session = sessionElements;
+        int index = session != null ? session.indexOf(element) : -1;
+
+        Button onlyThis = makeMenuButton(R.string.scope_this_only,
+                v -> showFineSelection(element.text));
+        panel.addView(onlyThis, menuButtonParams(buttonHeight, gap));
+
+        Button pm5 = makeMenuButton(R.string.scope_pm5, v -> {
+            if (session == null || index < 0) {
+                showFineSelection(element.text);
+                return;
+            }
+            int from = Math.max(0, index - 5);
+            int to = Math.min(session.size() - 1, index + 5);
+            StringBuilder sb = new StringBuilder();
+            for (int i = from; i <= to; i++) {
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append(session.get(i).text);
+            }
+            showFineSelection(sb.toString());
+        });
+        panel.addView(pm5, menuButtonParams(buttonHeight, gap));
+
+        Button toEnd = makeMenuButton(R.string.scope_to_end,
+                v -> runStitch(false, session, Math.max(index, 0)));
+        panel.addView(toEnd, menuButtonParams(buttonHeight, gap));
+
+        Button all = makeMenuButton(R.string.scope_all,
+                v -> runStitch(true, session, 0));
+        panel.addView(all, menuButtonParams(buttonHeight, gap));
+
+        Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
+        panel.addView(cancel, menuButtonParams(buttonHeight, 0));
+
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+                Math.round(screenWidth * 0.92f),
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        container.addView(panel, panelParams);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+
+        selectionView = container;
+        windowManager.addView(selectionView, params);
+    }
+
+    /**
+     * Scroll-Stich (seit v1.14, Stufe 2 der Umfang-Auswahl): Für
+     * „Ab hier bis Ende" wird ab dem gewählten Element abwärts, für
+     * „Alles" zuerst an den Anfang und dann von dort abwärts gelesen:
+     * CST scrollt das Zielfenster selbst einen Schritt, liest neu und
+     * näht die Element-Texte überlappungsbereinigt aneinander (die
+     * Überlappung einer Seite mit der vorigen wird nur einmal
+     * übernommen). Sicherheitsgrenzen: höchstens
+     * {@link #MAX_STITCH_STEPS} Scroll-Schritte und
+     * {@link #MAX_STITCH_ELEMENTS} Elemente; „Stopp" in der
+     * Fortschritts-Anzeige beendet vorzeitig mit dem bisher
+     * Gesammelten. Während des Stichs ist das Markierungs-Overlay
+     * entfernt (die Shell-Wischgeste im Shizuku-Modus muss die
+     * Ziel-App erreichen); nur eine kleine Fortschritts-Tafel oben
+     * bleibt. Das Ergebnis landet wie gewohnt in der Feinauswahl.
+     */
+    private void runStitch(boolean everything, List<ScreenReader.TextElement> session,
+                           int startIndex) {
+        if (stitchRunning) {
+            return;
+        }
+        stitchStop = false;
+        stitchRunning = true;
+        showStitchProgress();
+        executor.execute(() -> {
+            Context ui = LocaleSupport.wrap(this);
+            boolean limitHit = false;
+            try {
+                List<ScreenReader.TextElement> base = session;
+                int start = startIndex;
+                if (everything) {
+                    base = scrollToTop(ui, base);
+                    start = 0;
+                }
+                List<String> collected = new ArrayList<>();
+                if (base != null) {
+                    for (int i = start; i < base.size(); i++) {
+                        collected.add(base.get(i).text);
+                    }
+                }
+                // Vorherige Seite für den Statik-Filter (siehe unten).
+                List<ScreenReader.TextElement> prevPage = base;
+                updateStitchProgress(collected.size());
+                int emptySteps = 0;
+                for (int step = 0; step < MAX_STITCH_STEPS && !stitchStop; step++) {
+                    if (collected.size() >= MAX_STITCH_ELEMENTS) {
+                        limitHit = true;
+                        break;
+                    }
+                    if (!ScreenReader.scrollWindow(this, true)) {
+                        break;
+                    }
+                    sleepQuiet(STITCH_SETTLE_MS);
+                    if (stitchStop) {
+                        break;
+                    }
+                    List<ScreenReader.TextElement> page = readCurrentElements(ui);
+                    if (page == null || page.isEmpty()) {
+                        break;
+                    }
+                    // Statik-Filter: Elemente, die mit gleichem Text an
+                    // gleicher Stelle stehen wie auf der vorigen Seite
+                    // (Titelzeilen, Kopfbereiche, Fussleisten), wandern
+                    // beim Scrollen nicht mit — sie sind schon gesammelt
+                    // und würden den Überlappungs-Abgleich zerbrechen,
+                    // wenn sie jeder Seite wieder voranstünden. Nur
+                    // gewanderte/neue Elemente gehen in den Abgleich.
+                    List<String> pageTexts = new ArrayList<>();
+                    for (ScreenReader.TextElement element : page) {
+                        if (!isStaticRepeat(element, prevPage)) {
+                            pageTexts.add(element.text);
+                        }
+                    }
+                    prevPage = page;
+                    int appended = mergeAppend(collected, pageTexts);
+                    DiagLog.log(this, "Stich: Schritt " + step
+                            + " Seite=" + page.size() + " Kandidaten="
+                            + pageTexts.size() + " neu=" + appended
+                            + " gesamt=" + collected.size());
+                    updateStitchProgress(collected.size());
+                    if (appended == 0) {
+                        if (++emptySteps >= 2) {
+                            break;
+                        }
+                    } else {
+                        emptySteps = 0;
+                    }
+                }
+                String joined = String.join("\n", collected);
+                boolean hitLimit = limitHit;
+                mainHandler.post(() -> {
+                    stitchRunning = false;
+                    if (hitLimit) {
+                        toast(ui.getString(R.string.toast_scope_limit));
+                    }
+                    if (!joined.isEmpty()) {
+                        showFineSelection(joined);
+                    } else {
+                        closeSelection();
+                    }
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> {
+                    stitchRunning = false;
+                    toastLong(ui.getString(R.string.toast_bubble_error,
+                            t.getMessage()));
+                    closeSelection();
+                });
+            }
+        });
+    }
+
+    /**
+     * Für „Alles": so lange zurückscrollen, bis sich der erste Text
+     * einer frischen Lesung nicht mehr ändert (Anfang erreicht) oder
+     * die Schrittgrenze greift. Liefert die letzte Lesung als Basis.
+     */
+    private List<ScreenReader.TextElement> scrollToTop(
+            Context ui, List<ScreenReader.TextElement> fallback) {
+        List<ScreenReader.TextElement> current = fallback;
+        String lastFirstText = null;
+        for (int step = 0; step < MAX_STITCH_STEPS && !stitchStop; step++) {
+            List<ScreenReader.TextElement> page = readCurrentElements(ui);
+            if (page == null || page.isEmpty()) {
+                break;
+            }
+            current = page;
+            String firstText = page.get(0).text;
+            if (firstText.equals(lastFirstText)) {
+                break;
+            }
+            lastFirstText = firstText;
+            if (!ScreenReader.scrollWindow(this, false)) {
+                break;
+            }
+            sleepQuiet(STITCH_SETTLE_MS);
+        }
+        // Nach dem letzten Rückwärtsschritt noch einmal frisch lesen,
+        // damit die Basis zum sichtbaren Stand passt.
+        List<ScreenReader.TextElement> page = readCurrentElements(ui);
+        if (page != null && !page.isEmpty()) {
+            current = page;
+        }
+        return current;
+    }
+
+    /** Elemente des aktuellen Vordergrund-Fensters frisch lesen (Stich). */
+    private List<ScreenReader.TextElement> readCurrentElements(Context ui) {
+        try {
+            String target = resolveTarget();
+            if (target == null) {
+                return null;
+            }
+            ScreenReader.ElementsResult result =
+                    ScreenReader.readElements(ui, target);
+            return result.elements;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Steht dieses Element mit gleichem Text an gleicher Stelle wie
+     *  auf der vorigen Seite? Dann ist es ein statischer Teil des
+     *  Fensters (Titel, Kopf, Fusszeile), kein gewanderter Inhalt. */
+    private static boolean isStaticRepeat(ScreenReader.TextElement element,
+                                          List<ScreenReader.TextElement> prevPage) {
+        if (prevPage == null || !element.hasBounds()) {
+            return false;
+        }
+        for (ScreenReader.TextElement prev : prevPage) {
+            if (prev.hasBounds() && prev.text.equals(element.text)
+                    && prev.bounds.equals(element.bounds)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Seiten-Texte überlappungsbereinigt anhängen: Die grösste
+     * Übereinstimmung zwischen dem Ende der Sammlung und dem Anfang
+     * der Seite wird nur einmal geführt. Liefert die Zahl der neu
+     * übernommenen Texte.
+     */
+    private static int mergeAppend(List<String> collected, List<String> page) {
+        // Seit v1.15 in TextLogic (dort mit Unit-Tests abgesichert).
+        return TextLogic.mergeAppend(collected, page, MAX_STITCH_ELEMENTS);
+    }
+
+    /** Kleine Fortschritts-Tafel während des Scroll-Stichs (mit Stopp). */
+    private TextView stitchProgressLabel;
+
+    private void showStitchProgress() {
+        removeSelectionView();
+        Context ui = LocaleSupport.wrap(this);
+        float density = getResources().getDisplayMetrics().density;
+        int pad = Math.round(10 * density);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.HORIZONTAL);
+        panel.setGravity(Gravity.CENTER_VERTICAL);
+        panel.setBackgroundResource(R.drawable.block_background);
+        panel.setPadding(pad, pad, pad, pad);
+
+        stitchProgressLabel = new TextView(this);
+        stitchProgressLabel.setText(R.string.scope_working);
+        stitchProgressLabel.setTextSize(14);
+        stitchProgressLabel.setTextColor(getColor(R.color.ink));
+        panel.addView(stitchProgressLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button stop = makeMenuButton(R.string.scope_stop, v -> stitchStop = true);
+        panel.addView(stop, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Math.round(44 * density)));
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.y = statusBarHeightPx() + Math.round(64 * density);
+
+        selectionView = panel;
+        windowManager.addView(selectionView, params);
+    }
+
+    private void updateStitchProgress(int count) {
+        mainHandler.post(() -> {
+            if (stitchProgressLabel != null) {
+                stitchProgressLabel.setText(getString(
+                        R.string.scope_working) + " (" + count + ")");
+            }
+        });
+    }
+
+    private void sleepQuiet(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    /**
+     * Gesammelte Stücke (Sammel-Modus) als EIN Kopier-Vorgang: in
+     * Tipp-Reihenfolge, durch eine Leerzeile (Absatz) getrennt.
+     */
+    private void copyCollectedPieces(List<ScreenReader.TextElement> pieces) {
+        if (pieces == null || pieces.isEmpty()) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (ScreenReader.TextElement piece : pieces) {
+            if (sb.length() > 0) {
+                sb.append("\n\n");
+            }
+            sb.append(piece.text);
+        }
+        copyAndClose(LocaleSupport.wrap(this), sb.toString());
+    }
+
+    /**
+     * Gemeinsamer sicherer Kopier-Abschluss (Muster des v1.13.1-
+     * Freeze-Fixes): Zwischenablage auf dem Executor schreiben
+     * (kein Binder-IPC auf dem Haupt-Thread), danach unbedingt Toast
+     * zeigen und die Auswahl schliessen — die Tafel geht also immer
+     * zu, die Blase kommt immer wieder.
+     */
+    private void copyAndClose(Context ui, String text) {
+        String shown = text.replace('\n', ' ');
+        if (shown.length() > 80) {
+            shown = shown.substring(0, 80) + "…";
+        }
+        String message = ui.getString(R.string.toast_piece_copied, shown);
+        Runnable finish = () -> {
+            toast(message);
+            closeSelection();
+        };
+        try {
+            executor.execute(() -> {
+                try {
+                    copyToClipboard(ui, text);
+                } catch (Throwable ignored) {
+                }
+                mainHandler.post(finish);
+            });
+        } catch (Throwable rejected) {
+            finish.run();
+        }
     }
 
     /**
@@ -780,8 +1439,7 @@ public class BubbleService extends Service {
             int start = Math.min(edit.getSelectionStart(), edit.getSelectionEnd());
             int end = Math.max(edit.getSelectionStart(), edit.getSelectionEnd());
             if (end > start && end <= text.length()) {
-                copyPickedText(ui, text.substring(start, end));
-                closeSelection();
+                copyPickedText(ui, edit, text.substring(start, end));
             }
         });
         // Ohne Markierung deaktiviert — aktiviert sich, sobald eine
@@ -792,10 +1450,52 @@ public class BubbleService extends Service {
         panel.addView(copySelection, menuButtonParams(buttonHeight, gap));
 
         Button copyAll = makeMenuButton(R.string.menu_copy_all, v -> {
-            copyPickedText(ui, text);
-            closeSelection();
+            copyPickedText(ui, edit, text);
         });
         panel.addView(copyAll, menuButtonParams(buttonHeight, gap));
+
+        // Übersetzung auf dem Bildschirm (seit v1.14): übersetzt den
+        // Tafel-Text per ML Kit in die App-Sprache und zeigt das
+        // Ergebnis unter dem Original — ohne die Tafel zu verlassen.
+        TextView translationResult = new TextView(this);
+        translationResult.setTextSize(14);
+        translationResult.setTextColor(getColor(R.color.ink));
+        translationResult.setBackgroundColor(getColor(R.color.paper_cream));
+        int resultPad = Math.round(8 * density);
+        translationResult.setPadding(resultPad, resultPad, resultPad, resultPad);
+        translationResult.setMaxHeight(Math.round(screenHeight * 0.2f));
+        translationResult.setMovementMethod(
+                android.text.method.ScrollingMovementMethod.getInstance());
+        translationResult.setVisibility(View.GONE);
+        LinearLayout.LayoutParams resultParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        resultParams.bottomMargin = gap * 2;
+        panel.addView(translationResult, resultParams);
+
+        Button translate = makeMenuButton(R.string.translate_btn, v -> {
+            Button button = (Button) v;
+            button.setEnabled(false);
+            translationResult.setVisibility(View.VISIBLE);
+            translationResult.setText(R.string.translate_working);
+            String targetLanguage = LocaleSupport.effectiveLanguage(this);
+            Translator.get().translate(ui, text, targetLanguage,
+                    new Translator.Callback() {
+                        @Override
+                        public void onSuccess(String detectedSource,
+                                              String translatedText) {
+                            translationResult.setText(translatedText);
+                            button.setEnabled(true);
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            translationResult.setText(message);
+                            button.setEnabled(true);
+                        }
+                    });
+        });
+        panel.addView(translate, menuButtonParams(buttonHeight, gap));
 
         Button close = makeMenuButton(R.string.fine_close, v -> closeSelection());
         panel.addView(close, menuButtonParams(buttonHeight, 0));
@@ -819,14 +1519,58 @@ public class BubbleService extends Service {
         windowManager.addView(selectionView, params);
     }
 
-    /** Text kopieren und per Toast mit Vorschau quittieren. */
-    private void copyPickedText(Context ui, String text) {
-        copyToClipboard(ui, text);
-        String shown = text.replace('\n', ' ');
-        if (shown.length() > 80) {
-            shown = shown.substring(0, 80) + "…";
+    /**
+     * Text aus der Feinauswahl kopieren und per Toast mit Vorschau
+     * quittieren — defensiv gegen das Einfrieren aus v1.13 (ANR auf
+     * echter Hardware, razr fold / Android 17, beim Tippen auf
+     * „Markierung kopieren"):
+     *
+     * In v1.13 lief im Klick-Handler alles synchron auf dem Haupt-
+     * Thread, während das Textfeld noch eine aktive Textauswahl hielt
+     * (Auswahlgriffe und schwebende Auswahl-Werkzeugleiste / ActionMode
+     * im fokussierbaren Overlay-Fenster): erst der synchrone Binder-
+     * Aufruf {@code ClipboardManager.setPrimaryClip()} (in
+     * {@link #copyToClipboard}), direkt danach das synchrone
+     * {@code WindowManager.removeView()} desselben Fensters in
+     * {@link #closeSelection()}. Eine Änderung der Zwischenablage
+     * greift in die laufende Auswahl-Oberfläche ein, und der Abbau
+     * des Fensters, das den ActionMode beherbergt, kann die Eingabe-
+     * Verarbeitung auf solchen Geräten blockieren — das Vollbild-
+     * Overlay schluckt dann jede Berührung, und das Gerät wirkt
+     * komplett eingefroren (auch „Abbrechen" läuft nicht mehr, weil
+     * der Haupt-Thread hängt). Derselbe Clipboard-Aufruf aus dem
+     * nicht-fokussierbaren Markierungs-Overlay (v1.12, ohne Textfeld
+     * und ohne ActionMode) und aus dem Blasen-Lesevorgang (dort läuft
+     * er auf dem Executor) lief auf derselben Hardware problemlos.
+     *
+     * Deshalb jetzt in dieser Reihenfolge:
+     * 1. Auswahlzustand sauber beenden (Markierung zusammenfalten,
+     *    Fokus weg), solange das Fenster noch steht — kein ActionMode
+     *    ist mehr aktiv, wenn Zwischenablage und Abbau laufen.
+     * 2. Zwischenablage und Merken des Ergebnisses auf dem Executor
+     *    (Hintergrund) — kein Binder-IPC auf dem UI-Thread. Das
+     *    Fenster steht dabei noch und CST hält den Fenster-Fokus,
+     *    sodass die Clipboard-Fokusregeln (ab Android 10) erfüllt sind.
+     * 3. Abschluss zurück auf dem Haupt-Thread: Toast und
+     *    {@link #closeSelection()} laufen unbedingt — auch wenn das
+     *    Schreiben in die Zwischenablage fehlschlägt. Die Tafel geht
+     *    also immer zu, die Blase kommt immer wieder, eine Rückmeldung
+     *    kommt immer.
+     */
+    private void copyPickedText(Context ui, SelectionEditText edit, String picked) {
+        // 1) Auswahlzustand beenden, bevor irgendetwas anderes läuft.
+        try {
+            int caret = Math.max(edit.getSelectionStart(), edit.getSelectionEnd());
+            caret = Math.max(0, Math.min(caret, picked.length()));
+            edit.setSelection(caret);
+            edit.clearFocus();
+        } catch (Throwable ignored) {
         }
-        toast(ui.getString(R.string.toast_piece_copied, shown));
+        // 2) + 3) laufen in der gemeinsamen Abschlussroutine
+        // (Zwischenablage im Hintergrund, dann unbedingt Toast +
+        // Tafel schliessen — auch wenn der Executor nichts mehr
+        // annimmt, damit die Tafel auf jeden Fall zugeht).
+        copyAndClose(ui, picked);
     }
 
     /**

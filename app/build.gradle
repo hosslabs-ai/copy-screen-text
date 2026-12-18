@@ -10,16 +10,38 @@ android {
         applicationId 'de.uireader.app'
         minSdk 29
         targetSdk 34
-        versionCode 14
-        versionName '1.13'
+        versionCode 18
+        versionName '1.15'
+    }
+
+    // Seit v1.15: Signatur für Builds auf GitHub. Der Schlüssel kommt
+    // aus GitHub-Secrets (CST_KEYSTORE_FILE / CST_KEYSTORE_PASSWORD /
+    // CST_KEY_ALIAS / CST_KEY_PASSWORD) und liegt NIE im Repo. Fehlen
+    // die Variablen (z. B. lokaler Bau), gilt der normale Debug-Schlüssel.
+    def ksFile = System.getenv('CST_KEYSTORE_FILE')
+    signingConfigs {
+        if (ksFile) {
+            cst {
+                storeFile file(ksFile)
+                storePassword System.getenv('CST_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('CST_KEY_ALIAS')
+                keyPassword System.getenv('CST_KEY_PASSWORD')
+            }
+        }
     }
 
     buildTypes {
         debug {
             minifyEnabled false
+            if (ksFile) {
+                signingConfig signingConfigs.cst
+            }
         }
         release {
             minifyEnabled false
+            if (ksFile) {
+                signingConfig signingConfigs.cst
+            }
         }
     }
 
@@ -32,4 +54,13 @@ android {
 dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
+    // Seit v1.14: On-Device-Übersetzung (ML Kit). Nur MlKitTranslator
+    // spricht diese Klassen an; für einen Build ohne ML Kit
+    // (F-Droid-/GPL-Linie) diese zwei Zeilen und MlKitTranslator.java
+    // weglassen — die Brücke (Translator) meldet dann „nicht verfügbar".
+    implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'com.google.mlkit:language-id:17.0.6'
+
+    // Seit v1.15: Unit-Tests (app/src/test), laufen ohne Gerät.
+    testImplementation 'junit:junit:4.13.2'
 }

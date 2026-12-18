@@ -45,14 +45,26 @@ public class SelectionOverlayView extends View {
         void onPick(ScreenReader.TextElement element);
     }
 
+    /** Sammel-Modus (seit v1.14): Ein Tipp schaltet ein Element in der
+     *  Sammlung um; die Meldung trägt den neuen Sammelstand mit. */
+    public interface OnToggleListener {
+        void onToggle(ScreenReader.TextElement element, boolean nowPicked, int pickedCount);
+    }
+
     private final List<ScreenReader.TextElement> elements = new ArrayList<>();
+    /** Gesammelte Elemente in Tipp-Reihenfolge (nur Sammel-Modus). */
+    private final List<ScreenReader.TextElement> picked = new ArrayList<>();
+    private boolean collectMode = false;
     private final Paint fillPaint = new Paint();
     private final Paint strokePaint = new Paint();
+    private final Paint badgePaint = new Paint();
+    private final Paint badgeTextPaint = new Paint();
     private final int[] locationTmp = new int[2];
     /** Echte Bildschirm-Position der linken oberen Ecke dieser Ansicht. */
     private int originX;
     private int originY;
     private OnPickListener pickListener;
+    private OnToggleListener toggleListener;
 
     public SelectionOverlayView(Context context) {
         super(context);
@@ -63,6 +75,38 @@ public class SelectionOverlayView extends View {
         strokePaint.setColor(0xCC26221C);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(2 * density);
+        // Nummern-Badge im Sammel-Modus: gefüllter Koralle-Kreis mit
+        // weisser Ziffer in der linken oberen Ecke des Elements.
+        badgePaint.setColor(0xFFDE6B64);
+        badgePaint.setStyle(Paint.Style.FILL);
+        badgePaint.setAntiAlias(true);
+        badgeTextPaint.setColor(0xFFFFFFFF);
+        badgeTextPaint.setTextSize(13 * density);
+        badgeTextPaint.setFakeBoldText(true);
+        badgeTextPaint.setTextAlign(Paint.Align.CENTER);
+        badgeTextPaint.setAntiAlias(true);
+    }
+
+    /** Sammel-Modus ein-/ausschalten (Badges statt Einzel-Auswahl). */
+    public void setCollectMode(boolean collect) {
+        this.collectMode = collect;
+        if (!collect) {
+            picked.clear();
+        }
+        invalidate();
+    }
+
+    public boolean isCollectMode() {
+        return collectMode;
+    }
+
+    public void setOnToggleListener(OnToggleListener listener) {
+        this.toggleListener = listener;
+    }
+
+    /** Gesammelte Elemente in Tipp-Reihenfolge (Kopie). */
+    public List<ScreenReader.TextElement> getPicked() {
+        return new ArrayList<>(picked);
     }
 
     /** Anzuzeigende Elemente setzen (nur solche mit Grenzen werden gezeichnet). */
@@ -111,6 +155,24 @@ public class SelectionOverlayView extends View {
                 canvas.drawRect(element.bounds, strokePaint);
             }
         }
+        if (collectMode) {
+            // Nummern-Badges in Tipp-Reihenfolge (1, 2, 3 …) an der
+            // linken oberen Ecke jedes gesammelten Elements.
+            float radius = 13 * getResources().getDisplayMetrics().density;
+            for (int i = 0; i < picked.size(); i++) {
+                Rect bounds = picked.get(i).bounds;
+                if (bounds == null) {
+                    continue;
+                }
+                float cx = bounds.left + radius * 0.7f;
+                float cy = bounds.top + radius * 0.7f;
+                canvas.drawCircle(cx, cy, radius, badgePaint);
+                String number = String.valueOf(i + 1);
+                float textY = cy - (badgeTextPaint.ascent()
+                        + badgeTextPaint.descent()) / 2f;
+                canvas.drawText(number, cx, textY, badgeTextPaint);
+            }
+        }
         canvas.restore();
     }
 
@@ -134,8 +196,23 @@ public class SelectionOverlayView extends View {
                     }
                 }
             }
-            if (best != null && pickListener != null) {
-                pickListener.onPick(best);
+            if (best != null) {
+                if (collectMode) {
+                    boolean nowPicked;
+                    if (picked.contains(best)) {
+                        picked.remove(best);
+                        nowPicked = false;
+                    } else {
+                        picked.add(best);
+                        nowPicked = true;
+                    }
+                    invalidate();
+                    if (toggleListener != null) {
+                        toggleListener.onToggle(best, nowPicked, picked.size());
+                    }
+                } else if (pickListener != null) {
+                    pickListener.onPick(best);
+                }
             }
         }
         // Jede Berührung verbrauchen: Nichts fällt auf die App darunter

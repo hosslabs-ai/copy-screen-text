@@ -182,4 +182,36 @@
         <item quantity="one">Copy Screen Text: %d Zeile kopiert</item>
         <item quantity="other">Copy Screen Text: %d Zeilen kopiert</item>
     </plurals>
+
+    <!-- v1.14: Bereichs-Auswahl, Sammel-Modus, Umfang, Verlauf, Links, Übersetzung -->
+    <string name="menu_pick_frame">Bereich wählen (Rahmen)</string>
+    <string name="menu_collect_pieces">Mehrere Stücke sammeln</string>
+    <string name="selection_hint_collect">Tippe Stücke an, um sie zu sammeln — ein gesammeltes Stück erneut antippen entfernt es wieder.</string>
+    <string name="collect_copy">Gesammelte kopieren (%1$d)</string>
+    <string name="frame_hint">Ziehe ein Rechteck über den gewünschten Teil — danach an den Ecken feinziehen oder innen verschieben, dann OK tippen.</string>
+    <string name="frame_ok">OK</string>
+    <string name="toast_no_text_in_frame">Copy Screen Text: Kein Text innerhalb des Rahmens.</string>
+    <string name="scope_title">Wie viel soll übernommen werden?</string>
+    <string name="scope_this_only">Nur dieses Stück</string>
+    <string name="scope_pm5">±5 Zeilen</string>
+    <string name="scope_to_end">Ab hier bis zum Ende</string>
+    <string name="scope_all">Alles</string>
+    <string name="scope_working">Es wird weitergelesen …</string>
+    <string name="scope_stop">Stopp</string>
+    <string name="toast_scope_limit">Copy Screen Text: Lesen an der Sicherheitsgrenze gestoppt.</string>
+    <string name="history_title">Zuletzt kopiert:</string>
+    <string name="toast_recopied">Erneut kopiert.</string>
+    <string name="footer_github_line">github.com/hosslabs-ai</string>
+    <string name="links_line">Shizuku: shizuku.rikka.app · Porter: porter.darken.eu</string>
+    <string name="translate_btn">Übersetzen</string>
+    <string name="translate_target_label">Zielsprache:</string>
+    <string name="translate_working">Übersetze … (beim ersten Mal wird vorher das Sprachpaket geladen)</string>
+    <string name="translate_unavailable">Übersetzen ist auf diesem Gerät nicht verfügbar — dafür braucht es die Google-Play-Dienste (ML Kit) auf dem Gerät.</string>
+    <string name="translate_failed">Übersetzung fehlgeschlagen: %1$s</string>
+    <string name="translate_same_language">Der Text ist bereits in der Zielsprache (%1$s).</string>
+    <string name="translate_detected">Erkannte Sprache: %1$s → %2$s</string>
+    <string name="translate_no_text">Noch nichts zum Übersetzen da — bitte zuerst Text lesen oder auswählen.</string>
+    <string name="translate_source_unknown">Die Sprache dieses Textes konnte nicht erkannt werden.</string>
+    <string name="error_target_not_in_dump">Das Vordergrund-Fenster konnte nicht gelesen werden: Sein Text war nicht Teil des gelesenen Baums — es wurde nichts kopiert. Bitte erneut versuchen.</string>
+    <string name="toast_window_changed">Copy Screen Text: Das Vordergrund-Fenster hat während der Auswahl gewechselt — nichts kopiert. Bitte die Auswahl neu starten.</string>
 </resources>

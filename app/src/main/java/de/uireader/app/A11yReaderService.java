@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -87,6 +88,153 @@ public class A11yReaderService extends AccessibilityService {
         return instance != null;
     }
 
+    private static String packageOf(AccessibilityNodeInfo node) {
+        CharSequence pkg = node != null ? node.getPackageName() : null;
+        return pkg != null ? pkg.toString() : null;
+    }
+
+    /**
+     * Wurzel des WIRKLICH aktiven Fensters (seit v1.14.1). Bis v1.14
+     * verließ sich der Dienst allein auf {@code getRootInActiveWindow()}
+     * — dessen „aktives Fenster" der Plattform kann nach schnellen
+     * App-Wechseln hinterherhinken; auf Joachims Gerät lieferte die
+     * Auswahl so den Baum eines Hintergrund-Fensters (Vivaldi),
+     * während vorn der Installer zu sehen war. Deshalb jetzt die
+     * Gegenprobe über die Fensterliste ({@code getWindows()}, per
+     * flagRetrieveInteractiveWindows in der Dienst-Konfiguration
+     * freigeschaltet): Das Anwendungsfenster mit {@code isActive()}
+     * ist das Fenster, das die Eingaben bekommt. Weichen beide
+     * Angaben im Paket voneinander ab, gewinnt das isActive-Fenster
+     * und die Korrektur wird ins Diagnose-Protokoll geschrieben.
+     * Der Aufrufer besitzt die zurückgegebene Wurzel und recycelt sie.
+     */
+    private static AccessibilityNodeInfo obtainActiveRoot(A11yReaderService service) {
+        AccessibilityNodeInfo fromActiveCall = null;
+        try {
+            fromActiveCall = service.getRootInActiveWindow();
+        } catch (Throwable ignored) {
+        }
+        AccessibilityNodeInfo fromWindowList = null;
+        List<AccessibilityWindowInfo> windows = null;
+        try {
+            windows = service.getWindows();
+            if (windows != null) {
+                for (AccessibilityWindowInfo window : windows) {
+                    if (window != null
+                            && window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+                            && window.isActive()) {
+                        fromWindowList = window.getRoot();
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (windows != null) {
+                for (AccessibilityWindowInfo window : windows) {
+                    try {
+                        window.recycle();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        if (fromWindowList == null) {
+            return fromActiveCall;
+        }
+        if (fromActiveCall == null) {
+            return fromWindowList;
+        }
+        String pkgCall = packageOf(fromActiveCall);
+        String pkgList = packageOf(fromWindowList);
+        if (pkgList != null && !pkgList.equals(pkgCall)) {
+            DiagLog.log(service, "A11y-Fensterwahl korrigiert: rootInActiveWindow="
+                    + pkgCall + " isActive-Fenster=" + pkgList);
+            fromActiveCall.recycle();
+            return fromWindowList;
+        }
+        fromWindowList.recycle();
+        return fromActiveCall;
+    }
+
+    /**
+     * Scrollt das aktive Fenster einen Schritt weiter (vorwärts =
+     * Inhalt wandert nach oben, wie beim Weiterlesen) oder zurück
+     * (seit v1.14, für den Scroll-Stich der Umfang-Auswahl „Alles" /
+     * „Ab hier bis Ende"). Gesucht wird der grösste scrollbare Knoten
+     * des Fensters; auf ihm läuft die Standard-Scroll-Aktion der
+     * Bedienungshilfe. true, wenn eine Scroll-Aktion angenommen wurde.
+     */
+    public static boolean scrollActiveWindow(boolean forward) {
+        A11yReaderService service = instance;
+        if (service == null) {
+            return false;
+        }
+        AccessibilityNodeInfo root = null;
+        AccessibilityNodeInfo best = null;
+        try {
+            root = obtainActiveRoot(service);
+            if (root == null) {
+                return false;
+            }
+            Deque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
+            stack.push(root);
+            long bestArea = -1;
+            int visited = 0;
+            while (!stack.isEmpty() && visited < MAX_NODES) {
+                AccessibilityNodeInfo node = stack.pop();
+                visited++;
+                boolean keep = false;
+                try {
+                    if (node.isScrollable()) {
+                        Rect rect = new Rect();
+                        node.getBoundsInScreen(rect);
+                        long area = (long) rect.width() * rect.height();
+                        if (area > bestArea) {
+                            if (best != null && best != root) {
+                                best.recycle();
+                            }
+                            best = node;
+                            bestArea = area;
+                            keep = true;
+                        }
+                    }
+                    int childCount = node.getChildCount();
+                    for (int i = childCount - 1; i >= 0; i--) {
+                        AccessibilityNodeInfo child = node.getChild(i);
+                        if (child != null) {
+                            stack.push(child);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                    // Einzelne defekte Knoten überspringen.
+                } finally {
+                    if (!keep && node != root) {
+                        node.recycle();
+                    }
+                }
+            }
+            while (!stack.isEmpty()) {
+                stack.pop().recycle();
+            }
+            if (best == null) {
+                return false;
+            }
+            return best.performAction(forward
+                    ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (best != null && best != root) {
+                best.recycle();
+            }
+            if (root != null) {
+                root.recycle();
+            }
+        }
+    }
+
     /** Paket des aktiven Fensters, oder null, wenn keines lesbar ist. */
     public static String getActivePackage() {
         A11yReaderService service = instance;
@@ -95,7 +243,7 @@ public class A11yReaderService extends AccessibilityService {
         }
         AccessibilityNodeInfo root = null;
         try {
-            root = service.getRootInActiveWindow();
+            root = obtainActiveRoot(service);
             if (root == null || root.getPackageName() == null) {
                 return null;
             }
@@ -124,7 +272,7 @@ public class A11yReaderService extends AccessibilityService {
         }
         AccessibilityNodeInfo root = null;
         try {
-            root = service.getRootInActiveWindow();
+            root = obtainActiveRoot(service);
             if (root == null) {
                 return ScreenReader.ReadResult.failure(
                         service.getString(R.string.error_no_active_window));
@@ -180,7 +328,7 @@ public class A11yReaderService extends AccessibilityService {
         }
         AccessibilityNodeInfo root = null;
         try {
-            root = service.getRootInActiveWindow();
+            root = obtainActiveRoot(service);
             if (root == null) {
                 return ScreenReader.ElementsResult.failure(
                         service.getString(R.string.error_no_active_window));
@@ -189,14 +337,15 @@ public class A11yReaderService extends AccessibilityService {
             root.getBoundsInScreen(rootRect);
             Rect rootBounds = rootRect.width() > 0 && rootRect.height() > 0
                     ? rootRect : null;
+            String rootPackage = packageOf(root);
             ElementExtraction extraction = extractElements(root, target);
             if (target != null && !extraction.targetElements.isEmpty()) {
                 return ScreenReader.ElementsResult.success(
-                        extraction.targetElements, rootBounds);
+                        extraction.targetElements, rootBounds, rootPackage);
             }
             if (!extraction.allElements.isEmpty()) {
                 return ScreenReader.ElementsResult.success(
-                        extraction.allElements, rootBounds);
+                        extraction.allElements, rootBounds, rootPackage);
             }
             return ScreenReader.ElementsResult.failure(
                     service.getString(R.string.error_no_text_in_window));
@@ -365,6 +514,12 @@ public class A11yReaderService extends AccessibilityService {
 
     /** Text des Knotens; ersatzweise die Inhaltsbeschreibung, wenn der Text leer ist. */
     private static String nodeText(AccessibilityNodeInfo node) {
+        // Seit v1.15: Passwortfelder nie übernehmen — auch nicht als
+        // Punkte-Platzhalter (kein Nutzen, und manche Apps liefern
+        // dort sonst Klartext).
+        if (node.isPassword()) {
+            return null;
+        }
         CharSequence text = node.getText();
         if (text != null && text.toString().trim().length() > 0) {
             return text.toString();

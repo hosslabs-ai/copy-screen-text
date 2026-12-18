@@ -62,6 +62,9 @@ normal and not a fault of the app:
   carries over the existing grants. So do not uninstall Shizuku by
   hand first; follow Porter’s “Shizuku compatibility” screen instead.
 
+**Links:** [Shizuku](https://shizuku.rikka.app) ·
+[Porter](https://porter.darken.eu)
+
 ## How it works
 
 There are **two read modes**, switched in the app (“Accessibility

@@ -78,6 +78,19 @@
                     android:text="EN"
                     android:textSize="14sp" />
             </LinearLayout>
+
+            <!-- Versionsanzeige oben rechts (seit v1.14, Wunsch Joachim:
+                 sichtbar auf der Titelseite statt nur im Diagnose-
+                 Protokoll; der Text wird per Code aus der installierten
+                 Version gesetzt, damit er nie veraltet) -->
+            <TextView
+                android:id="@+id/versionLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:paddingEnd="8dp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -124,6 +137,7 @@
         android:text="@string/btn_enable_a11y" />
 
     <TextView
+        android:id="@+id/helpModes"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingTop="4dp"
@@ -166,6 +180,15 @@
             android:text="@string/diag_hint_no_binder"
             android:textSize="12sp"
             android:visibility="gone" />
+
+        <!-- Antippbare Links zu Shizuku und Porter (seit v1.14) -->
+        <TextView
+            android:id="@+id/diagLinks"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="@string/links_line"
+            android:textSize="12sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -331,6 +354,89 @@
             android:text="" />
     </ScrollView>
 
+    <!-- Übersetzung (seit v1.14): Zielsprache wählen, Text aus dem
+         Ausgabefeld per ML Kit auf dem Gerät übersetzen; das Ergebnis
+         erscheint unter dem Original. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingTop="10dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/translate_target_label"
+            android:textSize="14sp" />
+
+        <Spinner
+            android:id="@+id/translateTarget"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <Button
+            android:id="@+id/btnTranslate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="@color/accent_coral"
+            android:textColor="@color/on_accent"
+            android:text="@string/translate_btn" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/translationBlock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/block_background"
+        android:padding="10dp"
+        android:layout_marginTop="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/translationInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="?android:attr/textColorSecondary" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="150dp">
+
+            <TextView
+                android:id="@+id/translationText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textIsSelectable="true"
+                android:textSize="14sp" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- Kopier-Verlauf (seit v1.14): die letzten vier Kopien, jeder
+         Eintrag in sich scrollbar; Antippen kopiert erneut. Die
+         Einträge baut der Code; ohne Verlauf bleibt alles verborgen. -->
+    <TextView
+        android:id="@+id/historyTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingTop="12dp"
+        android:fontFamily="sans-serif-condensed"
+        android:letterSpacing="0.03"
+        android:text="@string/history_title"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/historyList"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
     <!-- Update-Hinweis (nur sichtbar, wenn UpdateChecker eine neuere
          Version meldet; sonst GONE und komplett still) -->
     <LinearLayout
@@ -361,8 +467,11 @@
     </LinearLayout>
 
     <!-- Hoss-Labs-Logo als Fußzeile (seit v1.9 das quadratische
-         Leder-Logo statt des alten Querformats — deshalb groesser) -->
+         Leder-Logo statt des alten Querformats — deshalb groesser).
+         Seit v1.14 antippbar: öffnet die GitHub-Organisationsseite;
+         darunter die sichtbare GitHub-Zeile, ebenfalls antippbar. -->
     <ImageView
+        android:id="@+id/footerLogo"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
@@ -371,8 +480,20 @@
         android:maxWidth="120dp"
         android:maxHeight="120dp"
         android:scaleType="fitCenter"
+        android:clickable="true"
+        android:focusable="true"
         android:contentDescription="@string/logo_description"
         android:src="@drawable/hoss_labs_logo" />
+
+    <TextView
+        android:id="@+id/footerGithub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:padding="8dp"
+        android:text="@string/footer_github_line"
+        android:textColor="@color/accent_coral"
+        android:textSize="14sp" />
 
 </LinearLayout>
 </ScrollView>

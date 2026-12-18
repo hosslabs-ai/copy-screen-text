@@ -1,0 +1,6 @@
+v1.15 – Sicherheit und Stabilität
+• Bildschirm-Dump liegt nicht mehr im gemeinsamen Speicher
+• Passwortfelder werden nie mitkopiert
+• Kopierter Text ist als „sensibel" markiert (keine Vorschau)
+• Kein Backup von Verlauf und Ergebnis in die Cloud
+• Kein Einfrieren mehr bei hängendem Shizuku-Befehl

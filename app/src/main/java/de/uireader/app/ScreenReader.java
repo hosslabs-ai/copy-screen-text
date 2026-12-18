@@ -17,6 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuRemoteProcess;
 
 /**
  * Gemeinsame Lese-Logik von UIReader: Fokus-Ermittlung und Auslesen des
@@ -48,10 +49,39 @@ public final class ScreenReader {
     /** Lese-Modus Bedienungshilfe: eigener AccessibilityService (A11yReaderService). */
     public static final String MODE_A11Y = "a11y";
 
-    private static final String[] DUMP_PATHS = {
-            "/sdcard/window_dump.xml",
-            "/data/local/tmp/window_dump.xml"
+    /**
+     * Dump-Ablageorte (Basis-Verzeichnisse). Der eigentliche Dateiname
+     * wird pro Lesevorgang eindeutig gemacht (siehe
+     * {@link #dumpPathsForThisRead()}): Bis v1.14 lag der Dump immer
+     * unter demselben festen Namen — schlug ein Dump fehl, ohne die
+     * Datei neu zu schreiben, las der folgende cat-Zugriff still den
+     * ALTEN Dump eines früheren Fensters aus (Fenster-Verwechslung,
+     * Gerätefehler 18.12.2026: Vivaldi-Baum statt Installer-Baum).
+     *
+     * Seit v1.15 zuerst /data/local/tmp: Dort kann nur der Shell-
+     * Benutzer lesen. /sdcard ist der gemeinsame Speicher, den andere
+     * Apps mit Dateizugriff mitlesen können — der Dump enthält den
+     * kompletten Bildschirmtext (z. B. Banking). /sdcard bleibt nur
+     * als Notlösung, falls /data/local/tmp auf einem Gerät scheitert.
+     */
+    private static final String[] DUMP_DIRS = {
+            "/data/local/tmp",
+            "/sdcard"
     };
+
+    /** Höchstdauer eines Shell-Befehls (uiautomator dump kann hängen). */
+    private static final long SHELL_TIMEOUT_MS = 15_000;
+
+    /** Eindeutige Dump-Pfade für genau diesen Lesevorgang. */
+    private static String[] dumpPathsForThisRead() {
+        String token = android.os.Process.myPid() + "_"
+                + Long.toHexString(System.nanoTime());
+        String[] paths = new String[DUMP_DIRS.length];
+        for (int i = 0; i < DUMP_DIRS.length; i++) {
+            paths[i] = DUMP_DIRS[i] + "/window_dump_" + token + ".xml";
+        }
+        return paths;
+    }
 
     /** „u0 com.example.app/..." in dumpsys-Zeilen -> Paketname davor. */
     private static final Pattern USER_PACKAGE =
@@ -98,9 +128,51 @@ public final class ScreenReader {
                 : dumpAndExtractText(context, target);
     }
 
-    // ------------------------------------------------------------------
-    // Element-Lesen (Texte + Bildschirm-Grenzen) für die Stück-Auswahl
-    // ------------------------------------------------------------------
+    /**
+     * Scrollt das Vordergrund-Fenster einen Schritt (seit v1.14, für
+     * den Scroll-Stich). Bedienungshilfe: Scroll-Aktion auf dem
+     * grössten scrollbaren Knoten. Shizuku: „input swipe" per Shell —
+     * vorwärts (weiterlesen) wischt von unten nach oben. Achtung: Die
+     * Shell-Wischgeste geht an das oberste Fenster; ein berührungs-
+     * schluckendes Overlay muss währenddessen entfernt sein (der
+     * BubbleService nimmt seines für den Stich herunter). true bei
+     * angenommener Geste/Aktion.
+     */
+    public static boolean scrollWindow(Context context, boolean forward) {
+        if (isA11yMode(context)) {
+            return A11yReaderService.scrollActiveWindow(forward);
+        }
+        try {
+            android.util.DisplayMetrics dm =
+                    context.getResources().getDisplayMetrics();
+            int centerX = dm.widthPixels / 2;
+            int yFrom = Math.round(dm.heightPixels * (forward ? 0.72f : 0.28f));
+            int yTo = Math.round(dm.heightPixels * (forward ? 0.28f : 0.72f));
+            ShellResult result = runShell("input swipe " + centerX + " " + yFrom
+                    + " " + centerX + " " + yTo + " 250");
+            return result.exitCode == 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Elemente in Leserichtung sortieren (für die Bereichs-Auswahl,
+     * seit v1.14): Zeilen-Cluster über die vertikale Mitte der
+     * Grenzen — Elemente, deren Mitten nahe beieinander liegen,
+     * bilden eine Zeile und werden links→rechts sortiert; die Zeilen
+     * folgen oben→unten. Nur Elemente mit Grenzen kommen vor.
+     */
+    public static List<TextElement> sortReadingOrder(List<TextElement> input) {
+        // Seit v1.15 in TextLogic (dort mit Unit-Tests abgesichert).
+        return TextLogic.sortReadingOrder(input, ScreenReader::boxOf);
+    }
+
+    /** Grenzen eines Elements als {links, oben, rechts, unten} oder null. */
+    static int[] boxOf(TextElement element) {
+        Rect r = element.bounds;
+        return r == null ? null : new int[]{r.left, r.top, r.right, r.bottom};
+    }
 
     /**
      * Ein einzelnes Textelement des Fensters samt seiner Grenzen in
@@ -141,19 +213,29 @@ public final class ScreenReader {
          * abdecken oder in einem versetzten/skalierten Raum liegen.
          */
         public final Rect rootBounds;
+        /**
+         * Paket, aus dessen Fenster die Elemente tatsächlich gelesen
+         * wurden (seit v1.14.1). Die Auswahl vergleicht damit beim
+         * Kopieren, ob das Vordergrund-Fenster noch dasselbe ist —
+         * Schutz gegen das Kopieren eines Hintergrund-Fensters.
+         */
+        public final String sourcePackage;
 
-        private ElementsResult(List<TextElement> elements, String error, Rect rootBounds) {
+        private ElementsResult(List<TextElement> elements, String error,
+                               Rect rootBounds, String sourcePackage) {
             this.elements = elements;
             this.error = error;
             this.rootBounds = rootBounds;
+            this.sourcePackage = sourcePackage;
         }
 
-        static ElementsResult success(List<TextElement> elements, Rect rootBounds) {
-            return new ElementsResult(elements, null, rootBounds);
+        static ElementsResult success(List<TextElement> elements, Rect rootBounds,
+                                      String sourcePackage) {
+            return new ElementsResult(elements, null, rootBounds, sourcePackage);
         }
 
         static ElementsResult failure(String error) {
-            return new ElementsResult(null, error, null);
+            return new ElementsResult(null, error, null, null);
         }
     }
 
@@ -258,36 +340,37 @@ public final class ScreenReader {
     }
 
     /**
-     * Führt den uiautomator-Dump aus und extrahiert die Text-Knoten des
-     * angegebenen Pakets. Findet sich kein einziger Knoten dieses Pakets
-     * (z. B. weil der Dump in geteilter Ansicht nur das andere Fenster
-     * enthält), werden ersatzweise alle Knoten übernommen und der
-     * Erfolgsvermerk weist darauf hin.
+     * Führt den uiautomator-Dump aus (Dateiname pro Vorgang eindeutig,
+     * vorher gelöscht — ein fehlgeschlagener Dump kann so nie eine
+     * alte Datei eines anderen Fensters unterschieben) und
+     * extrahiert die Text-Knoten des angegebenen Pakets.
+     *
+     * Seit v1.14.1 gilt: Ist ein Ziel-Paket gesetzt und findet sich
+     * kein einziger Knoten davon im Dump, ist das ein FEHLER — bis
+     * v1.14 wurden dann still alle Knoten des Dumps übernommen, was
+     * auf Joachims Gerät den Baum eines Hintergrund-Fensters
+     * (Vivaldi) lieferte, während vorn eine andere App (Installer)
+     * zu sehen war. Lieber laut scheitern als fremden Text kopieren.
+     * Nur ohne Ziel-Paket werden alle Knoten übernommen.
      */
     public static ReadResult dumpAndExtractText(Context context, String target) {
-        String lastError = null;
-        for (String path : DUMP_PATHS) {
+        String[] lastError = new String[1];
+        for (String path : dumpPathsForThisRead()) {
             try {
-                // 1) Dump schreiben
-                ShellResult dump = runShell("uiautomator dump " + path);
-                if (dump.exitCode != 0) {
-                    lastError = context.getString(R.string.error_dump_failed,
-                            path, dump.exitCode, dump.combined.trim());
+                String xml = fetchDump(context, path, lastError);
+                if (xml == null) {
                     continue;
                 }
-                // 2) Datei per cat auslesen (kein Storage-Zugriff der App nötig)
-                ShellResult cat = runShell("cat " + path);
-                if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
-                    lastError = context.getString(R.string.error_dump_unreadable,
-                            path, cat.combined.trim());
-                    continue;
-                }
-                List<String> targetTexts = extractTexts(cat.stdout, target);
+                List<String> targetTexts = extractTexts(xml, target);
                 if (!targetTexts.isEmpty()) {
                     return ReadResult.success(String.join("\n", targetTexts),
                             context.getString(R.string.note_read_from, target));
                 }
-                List<String> allTexts = extractTexts(cat.stdout, null);
+                if (target != null) {
+                    return ReadResult.failure(
+                            context.getString(R.string.error_target_not_in_dump));
+                }
+                List<String> allTexts = extractTexts(xml, null);
                 if (allTexts.isEmpty()) {
                     return ReadResult.failure(
                             context.getString(R.string.error_no_text_in_tree));
@@ -295,11 +378,51 @@ public final class ScreenReader {
                 return ReadResult.success(String.join("\n", allTexts),
                         context.getString(R.string.note_target_not_in_dump));
             } catch (Throwable t) {
-                lastError = context.getString(R.string.error_read_failed, t.getMessage());
+                lastError[0] = context.getString(R.string.error_read_failed, t.getMessage());
             }
         }
         return ReadResult.failure(context.getString(R.string.error_tree_unreadable,
-                lastError != null ? lastError : ""));
+                lastError[0] != null ? lastError[0] : ""));
+    }
+
+    /**
+     * Seit v1.15 die EINE Stelle für Dump schreiben → lesen → löschen
+     * (vorher doppelt in Text- und Element-Lesung). Die Datei wird in
+     * jedem Fall wieder gelöscht (finally) — auch wenn der Dump
+     * scheitert oder eine Ausnahme fliegt; vorher konnte bei einem
+     * Fehlschlag eine Datei mit Bildschirmtext liegen bleiben.
+     * Liefert das XML oder null (Fehlertext dann in errorOut[0]).
+     */
+    private static String fetchDump(Context context, String path, String[] errorOut)
+            throws Exception {
+        try {
+            // Zieldatei vorher entfernen; ein „ERROR" in der Ausgabe
+            // gilt als Fehlschlag, auch bei Exit-Code 0.
+            runShell("rm -f " + path);
+            ShellResult dump = runShell("uiautomator dump " + path);
+            if (dump.exitCode != 0 || dump.combined.contains("ERROR")) {
+                errorOut[0] = context.getString(R.string.error_dump_failed,
+                        path, dump.exitCode, dump.combined.trim());
+                return null;
+            }
+            ShellResult cat = runShell("cat " + path);
+            if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
+                errorOut[0] = context.getString(R.string.error_dump_unreadable,
+                        path, cat.combined.trim());
+                return null;
+            }
+            return cat.stdout;
+        } finally {
+            try {
+                runShell("rm -f " + path);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Passwortfeld im Dump? Dessen Inhalt wird nie übernommen (seit v1.15). */
+    private static boolean isPasswordNode(XmlPullParser parser) {
+        return "true".equals(parser.getAttributeValue(null, "password"));
     }
 
     /**
@@ -317,7 +440,8 @@ public final class ScreenReader {
             if (event == XmlPullParser.START_TAG) {
                 if (packageFilter == null
                         || packageFilter.equals(parser.getAttributeValue(null, "package"))) {
-                    String value = parser.getAttributeValue(null, "text");
+                    String value = isPasswordNode(parser)
+                            ? null : parser.getAttributeValue(null, "text");
                     if (value != null) {
                         value = value.trim();
                         if (!value.isEmpty() && !value.equals(last)) {
@@ -335,42 +459,53 @@ public final class ScreenReader {
     /**
      * Wie {@link #dumpAndExtractText}, liefert aber die Textelemente
      * samt ihrer Bildschirm-Grenzen aus dem bounds-Attribut des Dumps
-     * (für die Stück-Auswahl der schwebenden Schaltfläche).
+     * (für die Stück-/Rahmen-Auswahl der schwebenden Schaltfläche).
+     * Gleiche Fenster-Disziplin wie dort (seit v1.14.1): eindeutiger
+     * Dump-Dateiname pro Vorgang, und bei gesetztem Ziel-Paket ist
+     * ein Dump ohne Knoten dieses Pakets ein Fehler statt des stillen
+     * Rückfalls auf alle Knoten (der lieferte auf dem Gerät den Baum
+     * eines Hintergrund-Fensters). Zusätzlich wird ein Konflikt
+     * zwischen Ziel-Paket und dem obersten Fenster des Dumps ins
+     * Diagnose-Protokoll geschrieben (Mehrfenster-Dump-Verdacht).
      */
     public static ElementsResult dumpAndExtractElements(Context context, String target) {
-        String lastError = null;
-        for (String path : DUMP_PATHS) {
+        String[] lastError = new String[1];
+        for (String path : dumpPathsForThisRead()) {
             try {
-                ShellResult dump = runShell("uiautomator dump " + path);
-                if (dump.exitCode != 0) {
-                    lastError = context.getString(R.string.error_dump_failed,
-                            path, dump.exitCode, dump.combined.trim());
+                String xml = fetchDump(context, path, lastError);
+                if (xml == null) {
                     continue;
                 }
-                ShellResult cat = runShell("cat " + path);
-                if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
-                    lastError = context.getString(R.string.error_dump_unreadable,
-                            path, cat.combined.trim());
-                    continue;
-                }
-                ElementExtraction targetExtraction = extractElements(cat.stdout, target);
+                ElementExtraction targetExtraction = extractElements(xml, target);
                 if (!targetExtraction.elements.isEmpty()) {
+                    if (target != null && targetExtraction.firstPackage != null
+                            && !target.equals(targetExtraction.firstPackage)) {
+                        DiagLog.log(context, "Dump-Fensterkonflikt: Ziel=" + target
+                                + " oberstesFenster=" + targetExtraction.firstPackage
+                                + " (Mehrfenster-Dump?)");
+                    }
                     return ElementsResult.success(
-                            targetExtraction.elements, targetExtraction.rootBounds);
+                            targetExtraction.elements, targetExtraction.rootBounds,
+                            target);
                 }
-                ElementExtraction allExtraction = extractElements(cat.stdout, null);
+                if (target != null) {
+                    return ElementsResult.failure(
+                            context.getString(R.string.error_target_not_in_dump));
+                }
+                ElementExtraction allExtraction = extractElements(xml, null);
                 if (allExtraction.elements.isEmpty()) {
                     return ElementsResult.failure(
                             context.getString(R.string.error_no_text_in_tree));
                 }
                 return ElementsResult.success(
-                        allExtraction.elements, allExtraction.rootBounds);
+                        allExtraction.elements, allExtraction.rootBounds,
+                        allExtraction.firstPackage);
             } catch (Throwable t) {
-                lastError = context.getString(R.string.error_read_failed, t.getMessage());
+                lastError[0] = context.getString(R.string.error_read_failed, t.getMessage());
             }
         }
         return ElementsResult.failure(context.getString(R.string.error_tree_unreadable,
-                lastError != null ? lastError : ""));
+                lastError[0] != null ? lastError[0] : ""));
     }
 
     /** bounds-Attribut des Dumps, Format „[links,oben][rechts,unten]". */
@@ -401,6 +536,12 @@ public final class ScreenReader {
         final List<TextElement> elements = new ArrayList<>();
         /** Grenzen des ersten (Wurzel-)Knotens des Dumps; null, wenn keine. */
         Rect rootBounds;
+        /**
+         * Paket des ersten Knotens des Dumps mit Paket-Angabe (seit
+         * v1.14.1): Bei einem Dump mit mehreren Fenstern ist das das
+         * oberste Fenster — Diagnose-Referenz gegen das Ziel-Paket.
+         */
+        String firstPackage;
     }
 
     /**
@@ -428,9 +569,16 @@ public final class ScreenReader {
                     result.rootBounds = parseBounds(
                             parser.getAttributeValue(null, "bounds"));
                 }
+                if (result.firstPackage == null) {
+                    String pkg = parser.getAttributeValue(null, "package");
+                    if (pkg != null && !pkg.isEmpty()) {
+                        result.firstPackage = pkg;
+                    }
+                }
                 if (packageFilter == null
                         || packageFilter.equals(parser.getAttributeValue(null, "package"))) {
-                    String value = parser.getAttributeValue(null, "text");
+                    String value = isPasswordNode(parser)
+                            ? null : parser.getAttributeValue(null, "text");
                     if (value != null) {
                         value = value.trim();
                         if (!value.isEmpty()) {
@@ -487,10 +635,43 @@ public final class ScreenReader {
         Thread tErr = new Thread(() -> readInto(process, err, false));
         tOut.start();
         tErr.start();
-        int exit = process.waitFor();
+        // Seit v1.15 mit Zeitlimit: Ein hängender Befehl (bekannt bei
+        // uiautomator dump während Animationen) blockierte vorher den
+        // Lese-Thread unbegrenzt — CST wirkte eingefroren.
+        // Wichtig: ShizukuRemoteProcess überschreibt waitFor(long, TimeUnit)
+        // NICHT — die Java-Standardfassung fragt exitValue() ab, was über
+        // Binder eine falsche Ausnahme liefert. Shizuku hat dafür die
+        // eigene Methode waitForTimeout.
+        boolean finished = process instanceof ShizukuRemoteProcess
+                ? ((ShizukuRemoteProcess) process).waitForTimeout(SHELL_TIMEOUT_MS,
+                        java.util.concurrent.TimeUnit.MILLISECONDS)
+                : process.waitFor(SHELL_TIMEOUT_MS,
+                        java.util.concurrent.TimeUnit.MILLISECONDS);
+        if (!finished) {
+            try {
+                process.destroy();
+            } catch (Throwable ignored) {
+            }
+            tOut.join(1000);
+            tErr.join(1000);
+            String partialErr;
+            synchronized (err) {
+                partialErr = err.toString();
+            }
+            return new ShellResult(-1, "", "TIMEOUT nach " + SHELL_TIMEOUT_MS
+                    + " ms: " + partialErr);
+        }
         tOut.join(5000);
         tErr.join(5000);
-        return new ShellResult(exit, out.toString(), err.toString());
+        String stdout;
+        String stderr;
+        synchronized (out) {
+            stdout = out.toString();
+        }
+        synchronized (err) {
+            stderr = err.toString();
+        }
+        return new ShellResult(process.waitFor(), stdout, stderr);
     }
 
     /**
@@ -513,7 +694,9 @@ public final class ScreenReader {
             char[] buf = new char[4096];
             int n;
             while ((n = reader.read(buf)) != -1) {
-                target.append(buf, 0, n);
+                synchronized (target) {
+                    target.append(buf, 0, n);
+                }
             }
         } catch (Exception ignored) {
         }

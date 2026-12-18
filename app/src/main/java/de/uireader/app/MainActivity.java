@@ -3,22 +3,32 @@ package de.uireader.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.method.LinkMovementMethod;
+import android.text.method.ScrollingMovementMethod;
+import android.text.style.URLSpan;
+import android.text.util.Linkify;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -146,6 +156,19 @@ public class MainActivity extends Activity {
     private View updateBanner;
     private TextView updateText;
     private String updateUrl = null;
+    // Seit v1.14: Versionsanzeige, Kopier-Verlauf, Übersetzung.
+    private TextView versionLabel;
+    private TextView historyTitle;
+    private LinearLayout historyList;
+    private Spinner translateTargetSpinner;
+    private View translationBlock;
+    private TextView translationInfo;
+    private TextView translationText;
+    private Button translateButton;
+    /** SharedPreferences-Schlüssel: gewählte Übersetzung-Zielsprache. */
+    private static final String PREF_TRANSLATE_TARGET = "translate_target";
+    /** GitHub-Organisationsseite (Fusszeilen-Logo und -Zeile, seit v1.14). */
+    private static final String GITHUB_ORG_URL = "https://github.com/hosslabs-ai";
     private boolean syncingOverlaySwitch = false;
     /** Läuft der Overlay-Grant-Ablauf (v1.11) gerade? Verhindert
      *  Doppelstarts, solange auf Binder/Berechtigung gewartet wird. */
@@ -202,6 +225,33 @@ public class MainActivity extends Activity {
         langDeView.setOnClickListener(v -> switchLanguage(LocaleSupport.LANG_DE));
         langEnView.setOnClickListener(v -> switchLanguage(LocaleSupport.LANG_EN));
         updateLanguageToggle();
+
+        // Seit v1.14: Versionsanzeige oben rechts (aus der installierten
+        // Version gesetzt — kann nicht veralten), Fusszeilen-Links,
+        // antippbare Shizuku-/Porter-Namen in den Hilfetexten,
+        // Übersetzungs-Bereich und Kopier-Verlauf.
+        versionLabel = findViewById(R.id.versionLabel);
+        versionLabel.setText("v" + appVersionName());
+        historyTitle = findViewById(R.id.historyTitle);
+        historyList = findViewById(R.id.historyList);
+        translateTargetSpinner = findViewById(R.id.translateTarget);
+        translationBlock = findViewById(R.id.translationBlock);
+        translationInfo = findViewById(R.id.translationInfo);
+        translationText = findViewById(R.id.translationText);
+        translateButton = findViewById(R.id.btnTranslate);
+        findViewById(R.id.footerLogo).setOnClickListener(v -> openGitHubOrg());
+        TextView footerGithub = findViewById(R.id.footerGithub);
+        footerGithub.setPaintFlags(
+                footerGithub.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        footerGithub.setOnClickListener(v -> openGitHubOrg());
+        linkifyEngineNames(findViewById(R.id.helpModes));
+        linkifyEngineNames(findViewById(R.id.diagHint));
+        TextView diagLinks = findViewById(R.id.diagLinks);
+        Linkify.addLinks(diagLinks, Linkify.WEB_URLS);
+        diagLinks.setMovementMethod(LinkMovementMethod.getInstance());
+        setupTranslateSpinner();
+        translateButton.setOnClickListener(v -> translateOutput());
+        refreshHistory();
 
         targetPackageView.setText(loadTargetPackage());
         modeSwitch.setChecked(ScreenReader.isA11yMode(this));
@@ -330,6 +380,176 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
+    // Seit v1.14: Version, Fusszeilen-Links, Verlauf, Übersetzung
+    // ------------------------------------------------------------------
+
+    /** Versionsname der installierten App (für die Anzeige oben rechts). */
+    private String appVersionName() {
+        try {
+            return getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    /** Fusszeilen-Logo und GitHub-Zeile öffnen die Organisationsseite. */
+    private void openGitHubOrg() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(GITHUB_ORG_URL)));
+        } catch (Throwable ignored) {
+            // Kein Browser verfügbar — dann passiert einfach nichts.
+        }
+    }
+
+    /**
+     * Die Namen „Shizuku" und „Porter" in einem Hilfetext antippbar
+     * machen (Links zu den offiziellen Seiten) — überall dort, wo die
+     * App die beiden Gegenstellen nennt, soll der Nutzer sie auch
+     * direkt finden (Wunsch v1.14).
+     */
+    private void linkifyEngineNames(TextView view) {
+        if (view == null || view.getText() == null) {
+            return;
+        }
+        String text = view.getText().toString();
+        SpannableString spannable = new SpannableString(text);
+        applyNameLink(spannable, text, "Shizuku", "https://shizuku.rikka.app/");
+        applyNameLink(spannable, text, "Porter", "https://porter.darken.eu/");
+        view.setText(spannable);
+        view.setMovementMethod(LinkMovementMethod.getInstance());
+    }
+
+    private void applyNameLink(SpannableString spannable, String text,
+                               String name, String url) {
+        int from = 0;
+        int index;
+        while ((index = text.indexOf(name, from)) >= 0) {
+            spannable.setSpan(new URLSpan(url), index, index + name.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            from = index + name.length();
+        }
+    }
+
+    /** Zielsprachen-Auswahl der Übersetzung füllen und vorbelegen. */
+    private void setupTranslateSpinner() {
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                Translator.TARGET_LANGUAGE_NAMES);
+        adapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        translateTargetSpinner.setAdapter(adapter);
+        String saved = prefs().getString(PREF_TRANSLATE_TARGET, null);
+        translateTargetSpinner.setSelection(indexOfTarget(
+                saved != null ? saved : LocaleSupport.effectiveLanguage(this)));
+        translateTargetSpinner.setOnItemSelectedListener(
+                new AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(AdapterView<?> parent, View view,
+                                               int position, long id) {
+                        prefs().edit().putString(PREF_TRANSLATE_TARGET,
+                                Translator.TARGET_LANGUAGES[position]).apply();
+                    }
+
+                    @Override
+                    public void onNothingSelected(AdapterView<?> parent) {
+                    }
+                });
+    }
+
+    private int indexOfTarget(String code) {
+        for (int i = 0; i < Translator.TARGET_LANGUAGES.length; i++) {
+            if (Translator.TARGET_LANGUAGES[i].equals(code)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * „Übersetzen": Den Text des Ausgabefelds per ML Kit auf dem
+     * Gerät in die gewählte Zielsprache übersetzen; das Ergebnis
+     * erscheint im Block unter dem Original, mit der erkannten
+     * Ausgangssprache als Kopfzeile. Fehler der Brücke (keine
+     * Play-Dienste, Download gescheitert …) stehen als Meldung im
+     * Ergebnisblock statt als Absturz oder stiller Leere.
+     */
+    private void translateOutput() {
+        CharSequence raw = outputView.getText();
+        String text = raw != null ? raw.toString().trim() : "";
+        if (text.isEmpty()) {
+            Toast.makeText(this, R.string.translate_no_text,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int position = translateTargetSpinner.getSelectedItemPosition();
+        String target = Translator.TARGET_LANGUAGES[
+                Math.max(0, Math.min(position,
+                        Translator.TARGET_LANGUAGES.length - 1))];
+        translationBlock.setVisibility(View.VISIBLE);
+        translationInfo.setText(R.string.translate_working);
+        translationText.setText("");
+        translateButton.setEnabled(false);
+        Translator.get().translate(this, text, target, new Translator.Callback() {
+            @Override
+            public void onSuccess(String detectedSource, String translated) {
+                translationInfo.setText(getString(R.string.translate_detected,
+                        detectedSource.toUpperCase(),
+                        target.toUpperCase()));
+                translationText.setText(translated);
+                translateButton.setEnabled(true);
+            }
+
+            @Override
+            public void onError(String message) {
+                translationInfo.setText("");
+                translationText.setText(message);
+                translateButton.setEnabled(true);
+            }
+        });
+    }
+
+    /**
+     * Kopier-Verlauf unter dem Ausgabefeld neu aufbauen: die letzten
+     * vier Kopien, jeder Eintrag ein eigenes, in sich scrollbares
+     * Feld; Antippen kopiert den Eintrag erneut (und rückt ihn damit
+     * wieder nach oben). Ohne Einträge bleibt der Abschnitt verborgen.
+     */
+    private void refreshHistory() {
+        if (historyList == null || historyTitle == null) {
+            return;
+        }
+        historyList.removeAllViews();
+        java.util.List<String> entries = CopyHistory.get(this);
+        boolean hasEntries = !entries.isEmpty();
+        historyTitle.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
+        historyList.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
+        float density = getResources().getDisplayMetrics().density;
+        for (String entry : entries) {
+            TextView item = new TextView(this);
+            item.setText(entry);
+            item.setTextSize(13);
+            item.setTextColor(getColor(R.color.ink));
+            item.setBackgroundResource(R.drawable.block_background);
+            int pad = Math.round(10 * density);
+            item.setPadding(pad, pad, pad, pad);
+            item.setMovementMethod(ScrollingMovementMethod.getInstance());
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Math.round(84 * density));
+            params.topMargin = Math.round(6 * density);
+            item.setOnClickListener(v -> {
+                Clips.copyScreenText(this, entry, false);
+                refreshHistory();
+                Toast.makeText(this, R.string.toast_recopied,
+                        Toast.LENGTH_SHORT).show();
+            });
+            historyList.addView(item, params);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Sprache (Erststart-Frage + DE|EN-Umschalter)
     // ------------------------------------------------------------------
 
@@ -433,6 +653,8 @@ public class MainActivity extends Activity {
                 && !last.contentEquals(outputView.getText())) {
             outputView.setText(last);
         }
+        // Verlauf auffrischen (die Blase kann neue Kopien gebracht haben).
+        refreshHistory();
     }
 
     @Override
@@ -771,7 +993,7 @@ public class MainActivity extends Activity {
      */
     private void copyDiagnostics() {
         DiagLog.log(this, getString(R.string.log_copied));
-        copyTextToClipboard(DiagLog.getText(this));
+        Clips.copyDiagnostics(this, DiagLog.getText(this));
         Toast.makeText(this, R.string.toast_diag_copied,
                 Toast.LENGTH_SHORT).show();
     }
@@ -1169,10 +1391,8 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             if (result.text != null) {
                 outputView.setText(result.text);
-                copyTextToClipboard(result.text);
-                prefs().edit()
-                        .putString(ScreenReader.PREF_LAST_RESULT, result.text)
-                        .apply();
+                Clips.copyScreenText(this, result.text, true);
+                refreshHistory();
                 statusView.setText(
                         getString(R.string.status_read_note_copied, result.note));
             } else {
@@ -1192,13 +1412,6 @@ public class MainActivity extends Activity {
     // Zwischenablage / Teilen
     // ------------------------------------------------------------------
 
-    private void copyTextToClipboard(String text) {
-        ClipboardManager clipboard =
-                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        clipboard.setPrimaryClip(
-                ClipData.newPlainText(getString(R.string.clipboard_label), text));
-    }
-
     private void copyOutput() {
         CharSequence text = outputView.getText();
         if (text == null || text.length() == 0) {
@@ -1206,7 +1419,8 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        copyTextToClipboard(text.toString());
+        Clips.copyScreenText(this, text.toString(), false);
+        refreshHistory();
         Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show();
     }
 

@@ -64,6 +64,9 @@ sind dabei normal und kein Fehler der App:
   Freigaben. Shizuku also nicht vorher von Hand deinstallieren,
   sondern Porters „Shizuku compatibility"-Bildschirm folgen.
 
+**Links:** [Shizuku](https://shizuku.rikka.app) ·
+[Porter](https://porter.darken.eu)
+
 ## So funktioniert es
 
 Es gibt **zwei Lese-Modi**, zwischen denen in der App per Schalter

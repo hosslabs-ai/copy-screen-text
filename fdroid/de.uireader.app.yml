@@ -1,0 +1,39 @@
+# fdroiddata-Metadaten für CST — Copy Screen Text (ENTWURF, noch nicht eingereicht)
+# Zielort beim Einreichen: fdroiddata/metadata/de.uireader.app.yml
+# Vorlage: F-Droid Quick Start Guide (f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide)
+#
+# Offene Punkte (siehe FDROID-VORBEREITUNG.md):
+# - License: Die LICENSE-Datei des Projekts gewährt "version 3 ... or any later
+#   version", also SPDX GPL-3.0-or-later (nicht -only). Hier steht deshalb
+#   GPL-3.0-or-later; falls -only gewollt ist, muss zuerst die LICENSE-Notiz
+#   im Projekt geändert werden.
+# - commit: "v1.13" setzt voraus, dass der Release-Commit im Repo mit dem
+#   Tag v1.13 versehen ist (Tag-Name beim GitHub-Release prüfen).
+# - Categories: F-Droid führt eine feste Kategorieliste; "Utilities" steht
+#   dort nicht zur Auswahl. Gewählt ist "Development" (Werkzeug rund um
+#   UI-Baum/uiautomator); Alternative wäre "System". Im MR ggf. anpassen.
+
+Categories:
+  - Development
+License: GPL-3.0-or-later
+AuthorName: Hoss Labs
+AuthorWebSite: https://github.com/hosslabs-ai
+SourceCode: https://github.com/hosslabs-ai/copy-screen-text
+IssueTracker: https://github.com/hosslabs-ai/copy-screen-text/issues
+Changelog: https://github.com/hosslabs-ai/copy-screen-text/releases
+
+RepoType: git
+Repo: https://github.com/hosslabs-ai/copy-screen-text
+
+Builds:
+  - versionName: '1.13'
+    versionCode: 14
+    commit: v1.13
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.13'
+CurrentVersionCode: 14

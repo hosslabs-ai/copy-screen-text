@@ -1,0 +1,184 @@
+package de.uireader.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import org.junit.Test;
+
+/**
+ * Unit-Tests für die reine Logik (seit v1.15). Laufen bei jedem Bau
+ * auf GitHub automatisch mit. Regel: Wird ein Fehler in dieser Logik
+ * gefunden, kommt zuerst ein Test dazu, der ihn zeigt — dann der Fix.
+ */
+public class TextLogicTest {
+
+    /** Testelement: Text + Box {links, oben, rechts, unten}. */
+    private static final class El {
+        final String text;
+        final int[] box;
+
+        El(String text, int l, int t, int r, int b) {
+            this.text = text;
+            this.box = new int[]{l, t, r, b};
+        }
+    }
+
+    private static List<String> texts(List<El> els) {
+        List<String> out = new ArrayList<>();
+        for (El e : els) {
+            out.add(e.text);
+        }
+        return out;
+    }
+
+    private static List<String> sorted(El... els) {
+        return texts(TextLogic.sortReadingOrder(Arrays.asList(els), e -> e.box));
+    }
+
+    // ---------------- Leserichtung ----------------
+
+    @Test
+    public void leserichtung_obenNachUnten() {
+        assertEquals(Arrays.asList("A", "B", "C"), sorted(
+                new El("C", 0, 200, 100, 240),
+                new El("A", 0, 0, 100, 40),
+                new El("B", 0, 100, 100, 140)));
+    }
+
+    @Test
+    public void leserichtung_gleicheZeileLinksNachRechts() {
+        assertEquals(Arrays.asList("links", "mitte", "rechts"), sorted(
+                new El("rechts", 400, 10, 500, 50),
+                new El("links", 0, 12, 100, 52),
+                new El("mitte", 200, 8, 300, 48)));
+    }
+
+    @Test
+    public void leserichtung_chatZeitstempelNebenNachricht() {
+        // Nachricht links, Uhrzeit rechts minimal versetzt: eine Zeile.
+        assertEquals(Arrays.asList("Hola", "10:42", "Que tal"), sorted(
+                new El("10:42", 600, 105, 680, 135),
+                new El("Hola", 20, 100, 300, 140),
+                new El("Que tal", 20, 200, 300, 240)));
+    }
+
+    @Test
+    public void leserichtung_elementeOhneFlaecheFallenWeg() {
+        assertEquals(Arrays.asList("ok"), sorted(
+                new El("leer", 10, 10, 10, 50),
+                new El("ok", 0, 0, 100, 40)));
+    }
+
+    @Test
+    public void ueberschneidung() {
+        int[] frame = {100, 100, 300, 300};
+        assertTrue(TextLogic.intersects(new int[]{0, 0, 150, 150}, frame));
+        assertFalse(TextLogic.intersects(new int[]{0, 0, 100, 100}, frame)); // nur Ecke berührt
+        assertFalse(TextLogic.intersects(new int[]{400, 400, 500, 500}, frame));
+    }
+
+    // ---------------- Scroll-Stich ----------------
+
+    @Test
+    public void stich_ueberlappungNurEinmal() {
+        List<String> col = new ArrayList<>(Arrays.asList("1", "2", "3", "4"));
+        int neu = TextLogic.mergeAppend(col, Arrays.asList("3", "4", "5", "6"), 1000);
+        assertEquals(2, neu);
+        assertEquals(Arrays.asList("1", "2", "3", "4", "5", "6"), col);
+    }
+
+    @Test
+    public void stich_ohneUeberlappungAllesAnhaengen() {
+        List<String> col = new ArrayList<>(Arrays.asList("1", "2"));
+        TextLogic.mergeAppend(col, Arrays.asList("7", "8"), 1000);
+        assertEquals(Arrays.asList("1", "2", "7", "8"), col);
+    }
+
+    @Test
+    public void stich_ende_keineNeuenZeilen() {
+        List<String> col = new ArrayList<>(Arrays.asList("1", "2", "3"));
+        assertEquals(0, TextLogic.mergeAppend(col, Arrays.asList("2", "3"), 1000));
+        assertEquals(3, col.size());
+    }
+
+    @Test
+    public void stich_obergrenze() {
+        List<String> col = new ArrayList<>(Arrays.asList("1", "2"));
+        int neu = TextLogic.mergeAppend(col, Arrays.asList("3", "4", "5"), 3);
+        assertEquals(1, neu);
+        assertEquals(3, col.size());
+    }
+
+    @Test
+    public void stich_wiederholteZeilenImInhalt() {
+        // „OK" kommt im Text mehrmals vor — grösste Überlappung gewinnt.
+        List<String> col = new ArrayList<>(Arrays.asList("OK", "a", "OK"));
+        TextLogic.mergeAppend(col, Arrays.asList("a", "OK", "b"), 1000);
+        assertEquals(Arrays.asList("OK", "a", "OK", "b"), col);
+    }
+
+    // ---------------- Verlauf ----------------
+
+    @Test
+    public void verlauf_neuesteZuerstUndMaximalVier() {
+        List<String> h = new ArrayList<>();
+        for (String s : new String[]{"1", "2", "3", "4", "5"}) {
+            TextLogic.pushHistory(h, s, 4);
+        }
+        assertEquals(Arrays.asList("5", "4", "3", "2"), h);
+    }
+
+    @Test
+    public void verlauf_gleicherTextObenNichtDoppelt() {
+        List<String> h = new ArrayList<>(Arrays.asList("x"));
+        assertFalse(TextLogic.pushHistory(h, "x", 4));
+        assertEquals(1, h.size());
+    }
+
+    @Test
+    public void verlauf_leerIgnoriert() {
+        List<String> h = new ArrayList<>();
+        assertFalse(TextLogic.pushHistory(h, "", 4));
+        assertFalse(TextLogic.pushHistory(h, null, 4));
+        assertTrue(h.isEmpty());
+    }
+
+    // ---------------- Versionen ----------------
+
+    @Test
+    public void version_numerischNichtAlphabetisch() {
+        assertTrue(TextLogic.compareVersions("1.10", "1.9") > 0);
+        assertTrue(TextLogic.compareVersions("v1.15", "1.14.1") > 0);
+        assertTrue(TextLogic.compareVersions("1.14.1", "1.14") > 0);
+        assertEquals(0, TextLogic.compareVersions("v1.14", "1.14.0"));
+        assertTrue(TextLogic.compareVersions("1.14", "1.14.1") < 0);
+    }
+
+    @Test
+    public void version_normalisieren() {
+        assertEquals("1.9", TextLogic.normalizeVersion(" v1.9 "));
+        assertEquals("", TextLogic.normalizeVersion(null));
+    }
+
+    // ---------------- Wächter ----------------
+
+    /** TextLogic muss ohne Android laufen — sonst brechen diese Tests. */
+    @Test
+    public void textLogic_ohneAndroidImports() throws Exception {
+        File src = new File("src/main/java/de/uireader/app/TextLogic.java");
+        if (!src.exists()) {
+            src = new File("app/src/main/java/de/uireader/app/TextLogic.java");
+        }
+        String code = new String(Files.readAllBytes(src.toPath()), StandardCharsets.UTF_8);
+        assertFalse("TextLogic darf keine android.*-Klassen importieren",
+                code.contains("import android."));
+    }
+}

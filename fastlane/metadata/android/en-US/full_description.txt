@@ -17,3 +17,5 @@ No ads, no trackers. The only network use is an optional update check against th
 The app is bilingual (German/English) and free software under the GPLv3.
 
 Author: Hoss Labs
+
+Links: Shizuku — https://shizuku.rikka.app · Porter — https://porter.darken.eu

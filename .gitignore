@@ -12,3 +12,6 @@ build-manual/
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Schlüssel-Passwörter nie ins Repo (seit v1.15)
+*.password
