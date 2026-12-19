@@ -110,7 +110,11 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Echte Version: bei Tag vX.Y. Test-Version: bei jedem Push auf einen
+    # Zweig ausser main — dann gibt es eine Vorab-Version „test-<zweig>"
+    # mit festem Download-Link, die bei jedem Push ersetzt wird. Die
+    # Update-Prüfung der App ignoriert Vorab-Versionen.
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'))
     needs: [build, emulator]
     runs-on: ubuntu-latest
     permissions:
@@ -123,10 +127,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Tags mit Bindestrich (z. B. v1.15-test) werden Vorab-Versionen:
-          # direkt herunterladbar, aber die Update-Prüfung der App
-          # ignoriert sie (sie schaut nur auf die neueste echte Version).
-          EXTRA=""
-          case "$GITHUB_REF_NAME" in *-*) EXTRA="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" CopyScreenText-v*.apk \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $EXTRA
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gh release create "$GITHUB_REF_NAME" CopyScreenText-v*.apk \
+              --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          else
+            TAG="test-${GITHUB_REF_NAME//\//-}"
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag -y 2>/dev/null || true
+            gh release create "$TAG" CopyScreenText-v*.apk \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "Testversion ($GITHUB_REF_NAME)" \
+              --notes "Automatisch gebaut aus Zweig $GITHUB_REF_NAME, Stand ${GITHUB_SHA::7}. Nur zum Testen."
+          fi
