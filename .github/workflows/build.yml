@@ -123,5 +123,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Tags mit Bindestrich (z. B. v1.15-test) werden Vorab-Versionen:
+          # direkt herunterladbar, aber die Update-Prüfung der App
+          # ignoriert sie (sie schaut nur auf die neueste echte Version).
+          EXTRA=""
+          case "$GITHUB_REF_NAME" in *-*) EXTRA="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" CopyScreenText-v*.apk \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $EXTRA
