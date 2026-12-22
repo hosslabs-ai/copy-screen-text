@@ -9,16 +9,28 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.method.LinkMovementMethod;
+import android.text.method.ScrollingMovementMethod;
+import android.text.style.URLSpan;
+import android.text.util.Linkify;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -146,6 +158,19 @@ public class MainActivity extends Activity {
     private View updateBanner;
     private TextView updateText;
     private String updateUrl = null;
+    // Seit v1.14: Versionsanzeige, Kopier-Verlauf, Übersetzung.
+    private TextView versionLabel;
+    private TextView historyTitle;
+    private LinearLayout historyList;
+    private Spinner translateTargetSpinner;
+    private View translationBlock;
+    private TextView translationInfo;
+    private TextView translationText;
+    private Button translateButton;
+    /** SharedPreferences-Schlüssel: gewählte Übersetzung-Zielsprache. */
+    private static final String PREF_TRANSLATE_TARGET = "translate_target";
+    /** GitHub-Organisationsseite (Fusszeilen-Logo und -Zeile, seit v1.14). */
+    private static final String GITHUB_ORG_URL = "https://github.com/hosslabs-ai";
     private boolean syncingOverlaySwitch = false;
     /** Läuft der Overlay-Grant-Ablauf (v1.11) gerade? Verhindert
      *  Doppelstarts, solange auf Binder/Berechtigung gewartet wird. */
@@ -203,6 +228,33 @@ public class MainActivity extends Activity {
         langEnView.setOnClickListener(v -> switchLanguage(LocaleSupport.LANG_EN));
         updateLanguageToggle();
 
+        // Seit v1.14: Versionsanzeige oben rechts (aus der installierten
+        // Version gesetzt — kann nicht veralten), Fusszeilen-Links,
+        // antippbare Shizuku-/Porter-Namen in den Hilfetexten,
+        // Übersetzungs-Bereich und Kopier-Verlauf.
+        versionLabel = findViewById(R.id.versionLabel);
+        versionLabel.setText("v" + appVersionName());
+        historyTitle = findViewById(R.id.historyTitle);
+        historyList = findViewById(R.id.historyList);
+        translateTargetSpinner = findViewById(R.id.translateTarget);
+        translationBlock = findViewById(R.id.translationBlock);
+        translationInfo = findViewById(R.id.translationInfo);
+        translationText = findViewById(R.id.translationText);
+        translateButton = findViewById(R.id.btnTranslate);
+        findViewById(R.id.footerLogo).setOnClickListener(v -> openGitHubOrg());
+        TextView footerGithub = findViewById(R.id.footerGithub);
+        footerGithub.setPaintFlags(
+                footerGithub.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        footerGithub.setOnClickListener(v -> openGitHubOrg());
+        linkifyEngineNames(findViewById(R.id.helpModes));
+        linkifyEngineNames(findViewById(R.id.diagHint));
+        TextView diagLinks = findViewById(R.id.diagLinks);
+        Linkify.addLinks(diagLinks, Linkify.WEB_URLS);
+        diagLinks.setMovementMethod(LinkMovementMethod.getInstance());
+        setupTranslateSpinner();
+        translateButton.setOnClickListener(v -> translateOutput());
+        refreshHistory();
+
         targetPackageView.setText(loadTargetPackage());
         modeSwitch.setChecked(ScreenReader.isA11yMode(this));
         modeSwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -224,7 +276,10 @@ public class MainActivity extends Activity {
                 (button, checked) -> onOverlaySwitchChanged(checked));
 
         // Letztes Ergebnis (z. B. per schwebendem Symbol gelesen) anzeigen.
-        String last = prefs().getString(ScreenReader.PREF_LAST_RESULT, null);
+        // Seit v1.14.3 (Fix 2) über loadLastResult(): Abgelaufene Werte
+        // (älter als 24 Stunden) und Werte ohne Zeitstempel werden dort
+        // verworfen und aus den Prefs entfernt.
+        String last = loadLastResult();
         if (last != null && !last.isEmpty()) {
             outputView.setText(last);
         }
@@ -330,6 +385,177 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
+    // Seit v1.14: Version, Fusszeilen-Links, Verlauf, Übersetzung
+    // ------------------------------------------------------------------
+
+    /** Versionsname der installierten App (für die Anzeige oben rechts). */
+    private String appVersionName() {
+        try {
+            return getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    /** Fusszeilen-Logo und GitHub-Zeile öffnen die Organisationsseite. */
+    private void openGitHubOrg() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(GITHUB_ORG_URL)));
+        } catch (Throwable ignored) {
+            // Kein Browser verfügbar — dann passiert einfach nichts.
+        }
+    }
+
+    /**
+     * Die Namen „Shizuku" und „Porter" in einem Hilfetext antippbar
+     * machen (Links zu den offiziellen Seiten) — überall dort, wo die
+     * App die beiden Gegenstellen nennt, soll der Nutzer sie auch
+     * direkt finden (Wunsch v1.14).
+     */
+    private void linkifyEngineNames(TextView view) {
+        if (view == null || view.getText() == null) {
+            return;
+        }
+        String text = view.getText().toString();
+        SpannableString spannable = new SpannableString(text);
+        applyNameLink(spannable, text, "Shizuku", "https://shizuku.rikka.app/");
+        applyNameLink(spannable, text, "Porter", "https://porter.darken.eu/");
+        view.setText(spannable);
+        view.setMovementMethod(LinkMovementMethod.getInstance());
+    }
+
+    private void applyNameLink(SpannableString spannable, String text,
+                               String name, String url) {
+        int from = 0;
+        int index;
+        while ((index = text.indexOf(name, from)) >= 0) {
+            spannable.setSpan(new URLSpan(url), index, index + name.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            from = index + name.length();
+        }
+    }
+
+    /** Zielsprachen-Auswahl der Übersetzung füllen und vorbelegen. */
+    private void setupTranslateSpinner() {
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                Translator.TARGET_LANGUAGE_NAMES);
+        adapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        translateTargetSpinner.setAdapter(adapter);
+        String saved = prefs().getString(PREF_TRANSLATE_TARGET, null);
+        translateTargetSpinner.setSelection(indexOfTarget(
+                saved != null ? saved : LocaleSupport.effectiveLanguage(this)));
+        translateTargetSpinner.setOnItemSelectedListener(
+                new AdapterView.OnItemSelectedListener() {
+                    @Override
+                    public void onItemSelected(AdapterView<?> parent, View view,
+                                               int position, long id) {
+                        prefs().edit().putString(PREF_TRANSLATE_TARGET,
+                                Translator.TARGET_LANGUAGES[position]).apply();
+                    }
+
+                    @Override
+                    public void onNothingSelected(AdapterView<?> parent) {
+                    }
+                });
+    }
+
+    private int indexOfTarget(String code) {
+        for (int i = 0; i < Translator.TARGET_LANGUAGES.length; i++) {
+            if (Translator.TARGET_LANGUAGES[i].equals(code)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * „Übersetzen": Den Text des Ausgabefelds per ML Kit auf dem
+     * Gerät in die gewählte Zielsprache übersetzen; das Ergebnis
+     * erscheint im Block unter dem Original, mit der erkannten
+     * Ausgangssprache als Kopfzeile. Fehler der Brücke (keine
+     * Play-Dienste, Download gescheitert …) stehen als Meldung im
+     * Ergebnisblock statt als Absturz oder stiller Leere.
+     */
+    private void translateOutput() {
+        CharSequence raw = outputView.getText();
+        String text = raw != null ? raw.toString().trim() : "";
+        if (text.isEmpty()) {
+            Toast.makeText(this, R.string.translate_no_text,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int position = translateTargetSpinner.getSelectedItemPosition();
+        String target = Translator.TARGET_LANGUAGES[
+                Math.max(0, Math.min(position,
+                        Translator.TARGET_LANGUAGES.length - 1))];
+        translationBlock.setVisibility(View.VISIBLE);
+        translationInfo.setText(R.string.translate_working);
+        translationText.setText("");
+        translateButton.setEnabled(false);
+        Translator.get().translate(this, text, target, new Translator.Callback() {
+            @Override
+            public void onSuccess(String detectedSource, String translated) {
+                translationInfo.setText(getString(R.string.translate_detected,
+                        detectedSource.toUpperCase(),
+                        target.toUpperCase()));
+                translationText.setText(translated);
+                translateButton.setEnabled(true);
+            }
+
+            @Override
+            public void onError(String message) {
+                translationInfo.setText("");
+                translationText.setText(message);
+                translateButton.setEnabled(true);
+            }
+        });
+    }
+
+    /**
+     * Kopier-Verlauf unter dem Ausgabefeld neu aufbauen: die letzten
+     * vier Kopien, jeder Eintrag ein eigenes, in sich scrollbares
+     * Feld; Antippen kopiert den Eintrag erneut (und rückt ihn damit
+     * wieder nach oben). Ohne Einträge bleibt der Abschnitt verborgen.
+     */
+    private void refreshHistory() {
+        if (historyList == null || historyTitle == null) {
+            return;
+        }
+        historyList.removeAllViews();
+        java.util.List<String> entries = CopyHistory.get(this);
+        boolean hasEntries = !entries.isEmpty();
+        historyTitle.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
+        historyList.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
+        float density = getResources().getDisplayMetrics().density;
+        for (String entry : entries) {
+            TextView item = new TextView(this);
+            item.setText(entry);
+            item.setTextSize(13);
+            item.setTextColor(getColor(R.color.ink));
+            item.setBackgroundResource(R.drawable.block_background);
+            int pad = Math.round(10 * density);
+            item.setPadding(pad, pad, pad, pad);
+            item.setMovementMethod(ScrollingMovementMethod.getInstance());
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Math.round(84 * density));
+            params.topMargin = Math.round(6 * density);
+            item.setOnClickListener(v -> {
+                copyTextToClipboard(entry);
+                CopyHistory.add(this, entry);
+                refreshHistory();
+                Toast.makeText(this, R.string.toast_recopied,
+                        Toast.LENGTH_SHORT).show();
+            });
+            historyList.addView(item, params);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Sprache (Erststart-Frage + DE|EN-Umschalter)
     // ------------------------------------------------------------------
 
@@ -428,11 +654,17 @@ public class MainActivity extends Activity {
         maybeShowOverlayEngineNote();
         // Wurde per schwebendem Symbol gelesen, während die Activity im
         // Hintergrund war, steht das Ergebnis jetzt im Textfeld.
-        String last = prefs().getString(ScreenReader.PREF_LAST_RESULT, null);
+        // Seit v1.14.3 (Fix 2) über loadLastResult(): Werte älter als 24
+        // Stunden oder ohne Zeitstempel werden ignoriert und aus den Prefs
+        // entfernt (gleiche Logik wie in onCreate).
+        String last = loadLastResult();
         if (last != null && !last.isEmpty()
                 && !last.contentEquals(outputView.getText())) {
             outputView.setText(last);
         }
+        // Verlauf auffrischen (die Blase kann neue Kopien gebracht haben).
+        // Seit v1.14.3 entfernt CopyHistory.get() dabei auch abgelaufene Einträge.
+        refreshHistory();
     }
 
     @Override
@@ -470,7 +702,47 @@ public class MainActivity extends Activity {
     private void saveTargetPackage(String pkg) {
         if (pkg != null && !pkg.isEmpty()) {
             prefs().edit().putString(ScreenReader.PREF_TARGET_PACKAGE, pkg).apply();
+        } else {
+            // Seit v1.14.3 (Fix 4): Ein geleertes Feld entfernt das gespeicherte
+            // Ziel. Bis v1.14.2 blieb das alte Paket in den Prefs stehen. Die
+            // Activity las dann im Auto-Modus, die Blase aber weiter im
+            // Fest-Modus auf das alte Paket. Mit remove() sehen beide wieder
+            // denselben Zustand: kein Ziel, also Auto-Modus. Das passt zu
+            // loadTargetPackage(), das ohne Wert "" liefert.
+            prefs().edit().remove(ScreenReader.PREF_TARGET_PACKAGE).apply();
         }
+    }
+
+    private String loadLastResult() {
+        // Neue Hilfsmethode (seit v1.14.3, Fix 2). Sie liest das letzte
+        // Leseergebnis aus den Prefs, aber nur, solange es jünger als
+        // CopyHistory.TTL_MILLIS (24 Stunden) ist. Ist es älter oder fehlt der
+        // Zeitstempel (Wert aus einer Altversion bis v1.14.2), werden beide
+        // Schlüssel entfernt, und das Ergebnis ist null. Auch ein
+        // Zeitstempel-Rest ohne Text wird so aufgeräumt.
+        // Grund: Das letzte Ergebnis ist Bildschirmtext (womöglich aus Banking
+        // oder Chat) und soll nicht unbegrenzt im Klartext liegen bleiben. Die
+        // Ablaufregel ist dieselbe wie im Verlauf (CopyHistory.isExpired). Sie
+        // steht an einer Stelle, statt in onCreate und onResume doppelt.
+        SharedPreferences p = prefs();
+        String last = p.getString(ScreenReader.PREF_LAST_RESULT, null);
+        long ts;
+        try {
+            ts = p.getLong(ScreenReader.PREF_LAST_RESULT_TS, 0L);
+        } catch (ClassCastException e) {
+            // Fremder Typ unter dem Schlüssel: wie fehlender Zeitstempel behandeln.
+            ts = 0L;
+        }
+        if (last == null || CopyHistory.isExpired(ts, System.currentTimeMillis())) {
+            if (last != null || ts != 0L) {
+                p.edit()
+                        .remove(ScreenReader.PREF_LAST_RESULT)
+                        .remove(ScreenReader.PREF_LAST_RESULT_TS)
+                        .apply();
+            }
+            return null;
+        }
+        return last;
     }
 
     private String currentTargetPackageInput() {
@@ -501,9 +773,11 @@ public class MainActivity extends Activity {
             startBubble();
             return;
         }
-        // Overlay-AppOp fehlt. Im Bedienungshilfe-Modus gibt es keinen
-        // privilegierten Weg — dort bleibt nur die Einstellungsseite.
-        if (ScreenReader.isA11yMode(this)) {
+        // Overlay-AppOp fehlt. Im effektiven Bedienungshilfe-Modus gibt es
+        // keinen privilegierten Weg — dort bleibt nur die Einstellungsseite.
+        // Seit v1.14.4 zählt die EFFEKTIVE Engine: Ist Porter die
+        // Ausweich-Engine, läuft der privilegierte Shizuku-Grant-Ablauf.
+        if (ScreenReader.effectiveA11yMode(this)) {
             DiagLog.log(this, getString(R.string.log_a11y_fallback));
             requestOverlayViaSettings();
             return;
@@ -799,10 +1073,12 @@ public class MainActivity extends Activity {
     /**
      * Engine-Status in einem Satz — dieselben Prüfungen wie im
      * Diagnose-Block (Binder-Liveness per pingBinder, Berechtigung per
-     * checkSelfPermission; im Bedienungshilfe-Modus deren Aktivität).
+     * checkSelfPermission; im effektiven Bedienungshilfe-Modus deren
+     * Aktivität). Seit v1.14.4 maßgeblich: die EFFEKTIVE Engine
+     * (ScreenReader.effectiveA11yMode), nicht der gewählte Modus.
      */
     private String engineStatusText() {
-        if (ScreenReader.isA11yMode(this)) {
+        if (ScreenReader.effectiveA11yMode(this)) {
             return getString(R.string.engine_status_a11y,
                     getString(A11yReaderService.isActive()
                             ? R.string.state_active : R.string.state_inactive));
@@ -877,16 +1153,21 @@ public class MainActivity extends Activity {
         updateA11yStatusLine();
         refreshDiagnostics();
         // Der Button „Bedienungshilfe aktivieren" ist der einzige Weg in
-        // die Bedienungshilfen-Einstellungen — und nur im
-        // Bedienungshilfe-Modus sichtbar. Im Shizuku-Modus wird die
-        // Bedienungshilfe nirgends angeboten oder angefordert (Fehler
+        // die Bedienungshilfen-Einstellungen — und nur im GEWÄHLTEN
+        // Bedienungshilfe-Modus sichtbar (er ist der Einstellungs-Zugang
+        // des gewählten Modus, keine Anforderung). Im Shizuku-Modus wird
+        // die Bedienungshilfe nirgends angeboten oder angefordert (Fehler
         // v1.5/v1.6: Der dauerhaft sichtbare Button direkt unter dem
         // Modus-Schalter ließ die App auch Shizuku-Nutzern gegenüber so
         // aussehen, als verlange sie Bedienungshilfen-Zugriff, und ein
         // Tipp darauf öffnete sofort ACTION_ACCESSIBILITY_SETTINGS).
+        // Die Statuszeile folgt dagegen seit v1.14.4 der EFFEKTIVEN
+        // Engine (ScreenReader.effectiveA11yMode): Liest die App über
+        // den laufenden Porter als Ausweich-Engine, zeigt sie den
+        // Shizuku-Status und nie die Bedienungshilfen-Aufforderung.
         enableA11yButton.setVisibility(ScreenReader.isA11yMode(this)
                 ? View.VISIBLE : View.GONE);
-        if (ScreenReader.isA11yMode(this)) {
+        if (ScreenReader.effectiveA11yMode(this)) {
             statusView.setText(A11yReaderService.isActive()
                     ? R.string.status_a11y_active
                     : R.string.status_a11y_inactive);
@@ -930,12 +1211,14 @@ public class MainActivity extends Activity {
     /**
      * Zeigt im Diagnose-Block, an welcher Stelle die Shizuku-Verbindung
      * hängt: Server-App installiert? Binder da? Wenn ja: Server-Version,
-     * Server-UID und Berechtigungsstatus. Der Block ist nur im
-     * Shizuku-Modus sichtbar.
+     * Server-UID und Berechtigungsstatus. Der Block ist sichtbar, wenn
+     * Shizuku die EFFEKTIVE Engine ist (seit v1.14.4, siehe
+     * ScreenReader.effectiveA11yMode) — also auch dann, wenn die
+     * Bedienungshilfe gewaehlt, aber Porter die Ausweich-Engine ist.
      */
     private void refreshDiagnostics() {
         refreshDiagLogView();
-        if (ScreenReader.isA11yMode(this)) {
+        if (ScreenReader.effectiveA11yMode(this)) {
             diagBlock.setVisibility(View.GONE);
             return;
         }
@@ -1029,15 +1312,25 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> statusView.setText(text));
     }
 
-    /** Ist die Engine des gewählten Lese-Modus einsatzbereit? */
+    /**
+     * Ist eine Lese-Engine einsatzbereit? Seit v1.14.2 genügt EINE der
+     * beiden Engines (Dual-Modus-Prinzip): Ist die gewählte Engine
+     * nicht bereit, die andere aber schon, liest die App über die
+     * andere (siehe ScreenReader.effectiveA11yMode) — sie verlangt nie
+     * die Bedienungshilfe, während Porter läuft, und umgekehrt. Nur
+     * wenn gar keine Engine bereit ist, kommt die Fehlanzeige des
+     * gewählten Modus wie bisher (effectiveA11yMode fällt dann auf den
+     * gewählten Modus zurück; seit v1.14.4 aus Konsistenzgründen
+     * trotzdem über effectiveA11yMode entschieden).
+     */
     private boolean checkEngineReady() {
-        if (ScreenReader.isA11yMode(this)) {
-            if (!A11yReaderService.isActive()) {
-                outputView.setText(R.string.error_a11y_not_active_output);
-                updateStatus();
-                return false;
-            }
+        if (ScreenReader.isEngineReady(this)) {
             return true;
+        }
+        if (ScreenReader.effectiveA11yMode(this)) {
+            outputView.setText(R.string.error_a11y_not_active_output);
+            updateStatus();
+            return false;
         }
         return checkShizukuReady();
     }
@@ -1170,9 +1463,16 @@ public class MainActivity extends Activity {
             if (result.text != null) {
                 outputView.setText(result.text);
                 copyTextToClipboard(result.text);
+                // Seit v1.14.3 (Fix 2): Zusammen mit dem Text wird der
+                // Zeitpunkt gespeichert. loadLastResult() verwirft das
+                // Ergebnis nach 24 Stunden.
                 prefs().edit()
                         .putString(ScreenReader.PREF_LAST_RESULT, result.text)
+                        .putLong(ScreenReader.PREF_LAST_RESULT_TS,
+                                System.currentTimeMillis())
                         .apply();
+                CopyHistory.add(this, result.text);
+                refreshHistory();
                 statusView.setText(
                         getString(R.string.status_read_note_copied, result.note));
             } else {
@@ -1207,6 +1507,8 @@ public class MainActivity extends Activity {
             return;
         }
         copyTextToClipboard(text.toString());
+        CopyHistory.add(this, text.toString());
+        refreshHistory();
         Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show();
     }
 
