@@ -109,19 +109,20 @@ shot 11b-rahmen-gescrollt
 history_has "github.com"
 history_has "Read mode"
 
-# Text nur als Bild: 40 gemalte Zeilen, im Rahmen bis zum Ende gescrollt
+# Text nur als Bild: 40 gemalte Zeilen, im Rahmen bis zum Ende gescrollt.
+# Der Rahmen lässt oben und unten je zwei Zeilen aus und schneidet links ein Wort an.
 adb shell am start -W -n "$PKG/$CODE.PictureTextActivity"; sleep 3
 tap "Copy"; tap "Draw a frame"
 adb shell input swipe 100 600 950 2000 1200; sleep 2; shot 11c-bild-rahmen
 tap "Scroll"
 for _ in $(seq 1 45); do
   sleep 4
-  adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -q 'Rechnung 140' && break
+  adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -q 'bezahlt' && break
 done
 FOUND=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep 'name="last_result"' -A60 | grep -oE 'Rechnung 1[0-9]{2}' )
-N=$(echo "$FOUND" | sort -u | wc -l); ALL=$(echo "$FOUND" | wc -l)
-echo "::notice::Vom Bild gelesen: $N verschiedene von 40 Zeilen, $ALL insgesamt"
-if [ "$N" -ge 36 ]; then STEPS=$((STEPS + 1)); else
+N=$(echo "$FOUND" | sort -u | grep -c Rechnung); ALL=$(echo "$FOUND" | grep -c Rechnung)
+echo "::notice::Vom Bild gelesen: $N verschiedene Zeilen, $ALL insgesamt, $(echo "$FOUND" | head -1) bis $(echo "$FOUND" | tail -1)"
+if [ "$N" -ge 36 ] && [ "$N" -eq "$ALL" ]; then STEPS=$((STEPS + 1)); else
   echo "::error::Vom Bild fehlen Zeilen: $(echo $FOUND) | $(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep -A60 diag_log | tail -14 | tr '\n' ' ')"; WALK=1; fi
 
 # Chat übersetzen: ohne Übersetzer-App erscheint die Einrichtung

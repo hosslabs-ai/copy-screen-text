@@ -131,10 +131,15 @@ final class OcrReader {
     // Erkennung
     // ------------------------------------------------------------------
 
-    /** Zeilen im Ausschnitt samt Bildschirm-Grenzen, in Leserichtung. */
+    /**
+     * Zeilen im Ausschnitt samt Bildschirm-Grenzen, in Leserichtung.
+     * Gelesen wird ein breiterer Streifen, damit ein Rahmen, der durch
+     * ein Wort geht, trotzdem das ganze Wort liefert.
+     */
     static List<ScreenReader.TextElement> recognize(Context context, Bitmap screen,
                                                     Rect area) throws OcrException {
-        Rect crop = new Rect(area);
+        int extra = Math.round(32 * context.getResources().getDisplayMetrics().density);
+        Rect crop = new Rect(0, area.top - extra, screen.getWidth(), area.bottom + extra);
         if (!crop.intersect(0, 0, screen.getWidth(), screen.getHeight())
                 || crop.width() < 8 || crop.height() < 8) {
             return new ArrayList<>();
@@ -156,9 +161,10 @@ final class OcrReader {
                 throw new OcrException(R.string.ocr_failed);
             }
             List<ScreenReader.TextElement> lines =
-                    lines(tess, part, crop, TessBaseAPI.PageSegMode.PSM_AUTO);
+                    lines(tess, part, crop, area, TessBaseAPI.PageSegMode.PSM_AUTO);
             if (lines.isEmpty()) {
-                lines = lines(tess, part, crop, TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+                lines = lines(tess, part, crop, area,
+                        TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
             }
             return ScreenReader.sortReadingOrder(lines);
         } catch (java.io.IOException e) {
@@ -169,7 +175,7 @@ final class OcrReader {
     }
 
     private static List<ScreenReader.TextElement> lines(
-            TessBaseAPI tess, Bitmap part, Rect crop, int mode) {
+            TessBaseAPI tess, Bitmap part, Rect crop, Rect area, int mode) {
         List<ScreenReader.TextElement> result = new ArrayList<>();
         tess.setPageSegMode(mode);
         tess.setImage(part);
@@ -178,19 +184,43 @@ final class OcrReader {
         if (iterator == null) {
             return result;
         }
-        int level = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE;
+        int level = TessBaseAPI.PageIteratorLevel.RIL_WORD;
+        StringBuilder line = new StringBuilder();
+        Rect lineBox = new Rect();
         iterator.begin();
         do {
-            String text = iterator.getUTF8Text(level);
-            if (text != null && TextLogic.letterCount(text) > 0) {
-                Rect box = new Rect(iterator.getBoundingRect(level));
-                box.offset(crop.left, crop.top);
-                result.add(new ScreenReader.TextElement(
-                        text.replace('\n', ' ').trim(), box));
+            if (iterator.isAtBeginningOf(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE)) {
+                addLine(result, line, lineBox);
+            }
+            String word = iterator.getUTF8Text(level);
+            if (word == null || word.trim().isEmpty()) {
+                continue;
+            }
+            Rect box = new Rect(iterator.getBoundingRect(level));
+            box.offset(crop.left, crop.top);
+            // Mindestens ein Viertel der Höhe muss im Rahmen liegen.
+            int inside = Math.min(box.bottom, area.bottom) - Math.max(box.top, area.top);
+            if (box.right > area.left && box.left < area.right
+                    && inside * 4 >= box.height()) {
+                if (line.length() > 0) {
+                    line.append(' ');
+                }
+                line.append(word.trim());
+                lineBox.union(box);
             }
         } while (iterator.next(level));
+        addLine(result, line, lineBox);
         iterator.delete();
         return result;
+    }
+
+    private static void addLine(List<ScreenReader.TextElement> result,
+                                StringBuilder line, Rect box) {
+        if (TextLogic.letterCount(line.toString()) > 0) {
+            result.add(new ScreenReader.TextElement(line.toString(), new Rect(box)));
+        }
+        line.setLength(0);
+        box.setEmpty();
     }
 
     /** Sprachdaten einmalig aus der App in den eigenen Speicher legen. */
