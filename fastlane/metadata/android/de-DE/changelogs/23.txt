@@ -5,3 +5,4 @@
 • Rahmen auch um einzelne Zeilen
 • Neu: Chats übersetzen und die Antwort gleich einfügen
 • Viele weitere Fehler behoben
+• Rahmen ziehen und bis zum Ende scrollen

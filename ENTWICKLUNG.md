@@ -68,6 +68,6 @@ Jeweils einmal im Modus Shizuku/Porter und einmal im Modus Bedienungshilfe:
 `fdroid/io.github.hosslabs_ai.copyscreentext.yml` ist der Entwurf der Anmeldung.
 F-Droid verlangt in der Regel 6 Monate öffentliche Entwicklung oder nachweisbare
 Nutzer (Stand Dezember 2026, vor dem Antrag neu prüfen).
-Voraussetzung ist außerdem die Version auf GitHub mit der Marke `v2.0.2`. F-Droid baut und
+Voraussetzung ist außerdem die Version auf GitHub mit der Marke `v2.0.3`. F-Droid baut und
 signiert selbst; die Fassung von dort und die von GitHub lassen sich daher nicht
 gegenseitig aktualisieren.

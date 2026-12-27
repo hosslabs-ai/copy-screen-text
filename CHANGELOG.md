@@ -1,5 +1,10 @@
 # Änderungen
 
+## 2.0.3
+
+- „Rahmen ziehen“ kann scrollen: CST liest den Bereich im Rahmen bis zum Ende
+- Klappt das Lesen nicht sofort, versucht CST es bis zu dreimal
+
 ## 2.0.2
 
 - Shizuku/Porter zuerst: Fehlt nur die Freigabe, fragt CST danach

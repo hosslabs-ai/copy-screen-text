@@ -96,6 +96,19 @@ AFTER=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history 
 if [ "$AFTER" != "$BEFORE" ]; then STEPS=$((STEPS + 1)); else
   echo "::error::Rahmen hat nichts kopiert | $(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep -A40 diag_log | tail -8 | tr '\n' ' ')"; WALK=1; fi
 
+# Rahmen mit Scrollen: Anfang UND letzte Zeile der langen Seite müssen ankommen
+adb shell am start -W -n "$PKG/$CODE.MainActivity"; sleep 3; top
+tap "Copy"; tap "Draw a frame"
+adb shell input swipe 150 500 950 1900 1200; sleep 2
+tap "Scroll"
+for _ in $(seq 1 30); do
+  sleep 4
+  adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -q 'hosslabs-ai' && break
+done
+shot 11b-rahmen-gescrollt
+history_has "github.com"
+history_has "Read mode"
+
 # Chat übersetzen: ohne Übersetzer-App erscheint die Einrichtung
 tap "Copy"; tap "Translate chat"; shot 12-chat-markieren
 tap "Just write"; shot 13-chat-einrichten

@@ -5,3 +5,4 @@
 • Frames work around single lines
 • New: translate chats and insert your answer directly
 • Many more bug fixes
+• Draw a frame and scroll to the end

@@ -182,6 +182,52 @@ public class TextLogicTest {
         assertTrue(TextLogic.focusPackages(null, "mCurrentFocus").isEmpty());
     }
 
+    // ---------------- Rahmen mit Scrollen ----------------
+
+    /** Lange zweispaltige Liste durch einen Rahmen ziehen: nichts fehlt, nichts doppelt. */
+    @Test
+    public void langeListeKommtVollstaendigDurchDenRahmen() {
+        int[] frame = {0, 500, 1000, 1500};
+        List<String> all = new ArrayList<>();
+        List<String> collected = new ArrayList<>();
+        int rows = 60;
+        for (int i = 0; i < rows; i++) {
+            all.add("Posten " + i);
+            all.add((i % 3) + ",00 EUR");
+        }
+        int max = rows * 130 - 1000;
+        int offset = 0;
+        for (int guard = 0; guard < 50; guard++) {
+            boolean last = offset == max;
+            List<String> page = new ArrayList<>();
+            for (int i = 0; i < rows; i++) {
+                int top = 500 + i * 130 - offset;
+                if (TextLogic.inFrame(new int[]{50, top, 950, top + 90}, frame,
+                        offset == 0, last)) {
+                    page.add(all.get(2 * i));
+                    page.add(all.get(2 * i + 1));
+                }
+            }
+            TextLogic.mergeAppend(collected, page, 6000);
+            if (last) {
+                break;
+            }
+            offset = Math.min(max, offset + 550);
+        }
+        assertEquals(all, collected);
+    }
+
+    @Test
+    public void rahmenNimmtNurWasDrinLiegt() {
+        int[] frame = {100, 500, 900, 1500};
+        assertTrue(TextLogic.inFrame(new int[]{150, 600, 300, 650}, frame, false, false));
+        assertFalse(TextLogic.inFrame(new int[]{150, 450, 300, 520}, frame, false, false));
+        assertTrue(TextLogic.inFrame(new int[]{150, 450, 300, 520}, frame, true, false));
+        assertFalse(TextLogic.inFrame(new int[]{150, 1480, 300, 1530}, frame, true, false));
+        assertFalse(TextLogic.inFrame(new int[]{910, 600, 990, 650}, frame, true, true));
+        assertTrue(TextLogic.inFrame(new int[]{150, 300, 300, 1700}, frame, false, false));
+    }
+
     // ---------------- Wächter ----------------
 
     /** TextLogic muss ohne Android laufen — sonst brechen diese Tests. */

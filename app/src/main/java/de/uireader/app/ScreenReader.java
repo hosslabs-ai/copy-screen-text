@@ -66,6 +66,9 @@ public final class ScreenReader {
             "/sdcard"
     };
 
+    private static final int READ_RETRIES = 2;
+    private static final long READ_RETRY_WAIT_MS = 900;
+
     /** Höchstdauer eines Shell-Befehls (uiautomator dump kann hängen). */
     private static final long SHELL_TIMEOUT_MS = 15_000;
 
@@ -157,7 +160,8 @@ public final class ScreenReader {
                 ? target : A11yReaderService.getActivePackage();
         DiagLog.log(context, "Shizuku-Lesen gescheitert, zweiter Versuch per "
                 + "Bedienungshilfe: Ziel=" + target + " aktiv=" + fallback);
-        return fallback;
+        // Kurz nach einem Tipp auf das Symbol gilt CST selbst als aktiv.
+        return context.getPackageName().equals(fallback) ? target : fallback;
     }
 
     /**
@@ -165,6 +169,22 @@ public final class ScreenReader {
      * Bedienungshilfe an, versucht sie es als Zweite (seit v2.0.2).
      */
     public static ReadResult readText(Context context, String target) {
+        ReadResult result = readTextOnce(context, target);
+        // Eingebettete Webseiten (viele Bank-Apps) geben ihren Text oft
+        // erst heraus, nachdem einmal gelesen wurde: kurz warten, erneut.
+        for (int i = 0; i < READ_RETRIES && result.text == null; i++) {
+            try {
+                Thread.sleep(READ_RETRY_WAIT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return result;
+            }
+            result = readTextOnce(context, target);
+        }
+        return result;
+    }
+
+    private static ReadResult readTextOnce(Context context, String target) {
         if (effectiveA11yMode(context)) {
             return A11yReaderService.readWindowText(context, target);
         }
@@ -205,6 +225,38 @@ public final class ScreenReader {
                     + " " + centerX + " " + yTo + " 250");
             return result.exitCode == 0;
         } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Den Inhalt im Rahmen langsam nach oben ziehen (seit v2.0.3). Nur
+     * gut die Hälfte der Rahmenhöhe und ohne Schwung, damit zwei Seiten
+     * sich immer überlappen und keine Zeile übersprungen wird.
+     */
+    public static boolean dragFrame(Context context, Rect frame) {
+        int x = frame.centerX();
+        int from = frame.bottom - frame.height() / 8;
+        int to = from - Math.round(frame.height() * 0.55f);
+        if (effectiveA11yMode(context)) {
+            return A11yReaderService.dragSlowly(x, from, to);
+        }
+        try {
+            StringBuilder command = new StringBuilder(
+                    "input motionevent DOWN " + x + " " + from);
+            for (int i = 1; i <= 5; i++) {
+                command.append(" && input motionevent MOVE ").append(x).append(' ')
+                        .append(from + (to - from) * i / 5);
+            }
+            // Vor dem Loslassen kurz ruhen: kein Nachlaufen.
+            command.append(" && sleep 0.2 && input motionevent UP ")
+                    .append(x).append(' ').append(to);
+            if (runShell(command.toString()).exitCode == 0) {
+                return true;
+            }
+            return runShell("input swipe " + x + " " + from + " " + x + " " + to
+                    + " 1500").exitCode == 0;
+        } catch (Throwable e) {
             return false;
         }
     }
@@ -301,6 +353,22 @@ public final class ScreenReader {
      * sonst alle Elemente des Fensters.
      */
     public static ElementsResult readElements(Context context, String target) {
+        ElementsResult result = readElementsOnce(context, target);
+        // Eingebettete Webseiten (viele Bank-Apps) geben ihren Text oft
+        // erst heraus, nachdem einmal gelesen wurde: kurz warten, erneut.
+        for (int i = 0; i < READ_RETRIES && result.elements == null; i++) {
+            try {
+                Thread.sleep(READ_RETRY_WAIT_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return result;
+            }
+            result = readElementsOnce(context, target);
+        }
+        return result;
+    }
+
+    private static ElementsResult readElementsOnce(Context context, String target) {
         if (effectiveA11yMode(context)) {
             return A11yReaderService.readWindowElements(context, target);
         }

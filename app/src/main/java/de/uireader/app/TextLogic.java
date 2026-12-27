@@ -141,6 +141,29 @@ public final class TextLogic {
     }
 
     // ------------------------------------------------------------------
+    // Rahmen mit Scrollen
+    // ------------------------------------------------------------------
+
+    /**
+     * Gehört ein Element zur Rahmen-Seite? Kästen als {links, oben,
+     * rechts, unten}. Oben oder unten angeschnittene Zeilen zählen nur,
+     * wenn erlaubt: Beim Weiterscrollen stehen sie auf der Nachbarseite
+     * ganz im Rahmen und würden sonst den Abgleich stören. Elemente,
+     * die höher sind als der Rahmen, zählen immer.
+     */
+    public static boolean inFrame(int[] box, int[] frame,
+                                  boolean cutAtTop, boolean cutAtBottom) {
+        if (box == null || box[0] >= frame[2] || box[2] <= frame[0]
+                || box[1] >= frame[3] || box[3] <= frame[1]) {
+            return false;
+        }
+        if (box[3] - box[1] >= frame[3] - frame[1]) {
+            return true;
+        }
+        return (cutAtTop || box[1] >= frame[1]) && (cutAtBottom || box[3] <= frame[3]);
+    }
+
+    // ------------------------------------------------------------------
     // Vordergrund-Fenster
     // ------------------------------------------------------------------
 

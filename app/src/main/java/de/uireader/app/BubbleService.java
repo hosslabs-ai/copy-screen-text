@@ -147,6 +147,9 @@ public class BubbleService extends Service {
     /** Sicherheitsgrenzen des Scroll-Stichs (endlose Feeds). */
     private static final int MAX_STITCH_STEPS = 30;
     private static final int MAX_STITCH_ELEMENTS = 400;
+    /** Rahmen mit Scrollen: kleine Schritte, dafür lange Listen. */
+    private static final int MAX_FRAME_STEPS = 200;
+    private static final int MAX_FRAME_ELEMENTS = 6000;
     /** Wartezeit nach jeder Scroll-Geste, bis neu gelesen wird. */
     private static final long STITCH_SETTLE_MS = 800;
 
@@ -1007,8 +1010,24 @@ public class BubbleService extends Service {
         // OK wirkt erst, wenn ein Rechteck aufgezogen ist (bis dahin
         // abgesetzt dargestellt; der Klick zeigt dann den Hinweis).
         ok.setAlpha(0.45f);
-        frameView.setOnFrameStateListener(() -> ok.setAlpha(1f));
         bar.addView(ok, okParams);
+
+        Button scroll = makeMenuButton(R.string.frame_scroll, v -> {
+            if (!frameView.hasFrame()) {
+                toastLong(LocaleSupport.wrap(this).getString(R.string.frame_hint));
+                return;
+            }
+            runFrameStitch(read, frameView.frameOnScreen());
+        });
+        scroll.setAlpha(0.45f);
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(44 * density));
+        scrollParams.rightMargin = Math.round(6 * density);
+        bar.addView(scroll, scrollParams);
+        frameView.setOnFrameStateListener(() -> {
+            ok.setAlpha(1f);
+            scroll.setAlpha(1f);
+        });
 
         Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
         bar.addView(cancel, new LinearLayout.LayoutParams(
@@ -1747,6 +1766,14 @@ public class BubbleService extends Service {
             }
             ScreenReader.ElementsResult result =
                     ScreenReader.readElements(ui, target);
+            if (result.elements != null && !sessionFixedTarget) {
+                if (sessionSourcePackage == null) {
+                    sessionSourcePackage = result.sourcePackage;
+                } else if (result.sourcePackage != null
+                        && !sessionSourcePackage.equals(result.sourcePackage)) {
+                    return null;
+                }
+            }
             return result.elements;
         } catch (Throwable t) {
             return null;
@@ -1770,10 +1797,124 @@ public class BubbleService extends Service {
         return false;
     }
 
+    /**
+     * Rahmen mit Scrollen (seit v2.0.3): Der Rahmen legt fest, welcher
+     * Bereich gelesen wird; CST zieht den Inhalt darin bis zum Ende
+     * durch und kopiert alles als einen Text. Feste Kopf- und
+     * Fusszeilen bleiben einfach ausserhalb des Rahmens. Es wird nichts
+     * gefiltert: lieber eine Zeile doppelt als eine verloren.
+     */
+    private void runFrameStitch(FrameRead read, Rect frame) {
+        if (stitchRunning) {
+            return;
+        }
+        stitchStop = false;
+        stitchRunning = true;
+        // Die Tafel darf nicht dort liegen, wo der Finger ansetzt.
+        showStitchProgress(frame.bottom
+                < getResources().getDisplayMetrics().heightPixels / 2);
+        executor.execute(() -> {
+            Context ui = LocaleSupport.wrap(this);
+            List<String> collected = new ArrayList<>();
+            boolean finished = false;
+            boolean gap = false;
+            String failure = null;
+            try {
+                sessionSourcePackage = read.sourcePackage;
+                sleepQuiet(400);
+                List<ScreenReader.TextElement> page = readCurrentElements(ui);
+                if (page == null) {
+                    page = read.elements;
+                }
+                if (page == null) {
+                    failure = read.error != null ? read.error
+                            : ui.getString(R.string.toast_no_elements);
+                } else {
+                    collected.addAll(frameTexts(page, frame, true, false));
+                    int emptySteps = 0;
+                    for (int step = 0; step < MAX_FRAME_STEPS && !stitchStop
+                            && collected.size() < MAX_FRAME_ELEMENTS; step++) {
+                        updateStitchProgress(collected.size());
+                        if (!ScreenReader.dragFrame(this, frame)) {
+                            break;
+                        }
+                        sleepQuiet(STITCH_SETTLE_MS);
+                        List<ScreenReader.TextElement> next = readCurrentElements(ui);
+                        if (next == null) {
+                            break;
+                        }
+                        page = next;
+                        List<String> texts = frameTexts(page, frame, false, false);
+                        int appended = TextLogic.mergeAppend(
+                                collected, texts, MAX_FRAME_ELEMENTS);
+                        if (appended > 0 && appended == texts.size()
+                                && collected.size() > appended) {
+                            gap = true;
+                        }
+                        DiagLog.log(this, "Rahmen-Scrollen: Schritt " + step
+                                + " im Rahmen=" + texts.size() + " neu=" + appended
+                                + " gesamt=" + collected.size());
+                        emptySteps = appended == 0 ? emptySteps + 1 : 0;
+                        if (emptySteps >= 2) {
+                            finished = true;
+                            break;
+                        }
+                    }
+                    // Unten angeschnittene Zeile der letzten Seite mitnehmen.
+                    TextLogic.mergeAppend(collected,
+                            frameTexts(page, frame, false, true), MAX_FRAME_ELEMENTS);
+                }
+            } catch (Throwable t) {
+                failure = ui.getString(R.string.toast_bubble_error, t.getMessage());
+            }
+            String joined = String.join("\n", collected);
+            boolean incomplete = gap || (!finished && !stitchStop);
+            String error = failure;
+            mainHandler.post(() -> {
+                stitchRunning = false;
+                if (destroyed) {
+                    return;
+                }
+                if (joined.isEmpty()) {
+                    toastLong(error != null ? error
+                            : ui.getString(R.string.toast_no_text_in_frame));
+                    closeSelection();
+                    return;
+                }
+                copyAndClose(ui, joined);
+                if (incomplete) {
+                    toastLong(ui.getString(R.string.toast_scope_limit));
+                }
+            });
+        });
+    }
+
+    private static List<String> frameTexts(List<ScreenReader.TextElement> page,
+                                           Rect frame, boolean cutAtTop,
+                                           boolean cutAtBottom) {
+        int[] box = {frame.left, frame.top, frame.right, frame.bottom};
+        List<ScreenReader.TextElement> inside = new ArrayList<>();
+        for (ScreenReader.TextElement element : page) {
+            if (element.hasBounds() && TextLogic.inFrame(
+                    ScreenReader.boxOf(element), box, cutAtTop, cutAtBottom)) {
+                inside.add(element);
+            }
+        }
+        List<String> texts = new ArrayList<>();
+        for (ScreenReader.TextElement element : ScreenReader.sortReadingOrder(inside)) {
+            texts.add(element.text);
+        }
+        return texts;
+    }
+
     /** Kleine Fortschritts-Tafel während des Scroll-Stichs (mit Stopp). */
     private TextView stitchProgressLabel;
 
     private void showStitchProgress() {
+        showStitchProgress(false);
+    }
+
+    private void showStitchProgress(boolean atBottom) {
         removeSelectionView();
         Context ui = LocaleSupport.wrap(this);
         float density = getResources().getDisplayMetrics().density;
@@ -1804,7 +1945,8 @@ public class BubbleService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.gravity = (atBottom ? Gravity.BOTTOM : Gravity.TOP)
+                | Gravity.CENTER_HORIZONTAL;
         params.y = statusBarHeightPx() + Math.round(64 * density);
 
         selectionView = panel;

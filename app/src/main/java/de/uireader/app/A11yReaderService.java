@@ -3,6 +3,8 @@ package de.uireader.app;
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityEvent;
@@ -12,6 +14,8 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 
 /**
@@ -578,5 +582,53 @@ public class A11yReaderService extends AccessibilityService {
             return description.toString();
         }
         return null;
+    }
+
+    /**
+     * Langsam ziehen, dann kurz ruhen und erst danach loslassen, damit
+     * nichts nachläuft (seit v2.0.3). Nicht auf dem Haupt-Thread rufen.
+     */
+    static boolean dragSlowly(int x, int fromY, int toY) {
+        A11yReaderService service = instance;
+        if (service == null) {
+            return false;
+        }
+        Path move = new Path();
+        move.moveTo(x, fromY);
+        move.lineTo(x, toY);
+        Path rest = new Path();
+        rest.moveTo(x, toY);
+        rest.lineTo(x, toY - 1);
+        GestureDescription.StrokeDescription first =
+                new GestureDescription.StrokeDescription(move, 0, 600, true);
+        GestureDescription.StrokeDescription second =
+                first.continueStroke(rest, 0, 300, false);
+        return perform(service, first) && perform(service, second);
+    }
+
+    private static boolean perform(A11yReaderService service,
+                                   GestureDescription.StrokeDescription stroke) {
+        CountDownLatch done = new CountDownLatch(1);
+        boolean[] completed = {false};
+        boolean accepted = service.dispatchGesture(
+                new GestureDescription.Builder().addStroke(stroke).build(),
+                new GestureResultCallback() {
+                    @Override
+                    public void onCompleted(GestureDescription description) {
+                        completed[0] = true;
+                        done.countDown();
+                    }
+
+                    @Override
+                    public void onCancelled(GestureDescription description) {
+                        done.countDown();
+                    }
+                }, null);
+        try {
+            return accepted && done.await(3, TimeUnit.SECONDS) && completed[0];
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 }

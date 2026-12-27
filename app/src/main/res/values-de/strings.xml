@@ -177,7 +177,7 @@
     <string name="menu_collect_pieces">Mehrere sammeln</string>
     <string name="selection_hint_collect">Stücke antippen, erneut antippen entfernt.</string>
     <string name="collect_copy">Kopieren (%1$d)</string>
-    <string name="frame_hint">Rahmen um den Text ziehen, dann OK.</string>
+    <string name="frame_hint">Rahmen ziehen. OK kopiert ihn, Scrollen liest bis zum Ende.</string>
     <string name="frame_ok">OK</string>
     <string name="toast_no_text_in_frame">Copy Screen Text: Kein Text innerhalb des Rahmens.</string>
     <string name="scope_title">Wie viel übernehmen?</string>
@@ -219,4 +219,5 @@
     <string name="collect_title">Stücke sammeln</string>
     <string name="btn_clear_history">Liste leeren</string>
     <string name="toast_history_cleared">Liste geleert.</string>
+    <string name="frame_scroll">Scrollen ↓</string>
 </resources>
