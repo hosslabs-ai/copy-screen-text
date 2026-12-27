@@ -128,11 +128,57 @@ public final class ScreenReader {
                 : getFocusedPackage();
     }
 
-    /** Liest den Fenster-Text im gewählten Modus (gleiche Filterlogik). */
+    /**
+     * Liegt dieses Paket (auf irgendeinem Bildschirm) vorn? Für die
+     * Prüfungen, ob seit dem Lesen das Fenster gewechselt hat.
+     */
+    public static boolean isForeground(Context context, String pkg) {
+        if (A11yReaderService.isActive()
+                && pkg.equals(A11yReaderService.getActivePackage())) {
+            return true;
+        }
+        return !effectiveA11yMode(context) && focusedPackages().contains(pkg);
+    }
+
+    /** Hat der Nutzer ein festes Ziel-Paket eingetragen und eingeschaltet? */
+    private static boolean hasFixedTarget(Context context) {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(PREF_USE_FIXED_TARGET, false)
+                && !prefs.getString(PREF_TARGET_PACKAGE, "").isEmpty();
+    }
+
+    /** Ziel für den zweiten Versuch über die Bedienungshilfe, oder null. */
+    private static String fallbackTarget(Context context, String target) {
+        if (!A11yReaderService.isActive()) {
+            return null;
+        }
+        String fallback = hasFixedTarget(context)
+                ? target : A11yReaderService.getActivePackage();
+        DiagLog.log(context, "Shizuku-Lesen gescheitert, zweiter Versuch per "
+                + "Bedienungshilfe: Ziel=" + target + " aktiv=" + fallback);
+        return fallback;
+    }
+
+    /**
+     * Liest den Fenster-Text. Scheitert Shizuku/Porter und ist die
+     * Bedienungshilfe an, versucht sie es als Zweite (seit v2.0.2).
+     */
     public static ReadResult readText(Context context, String target) {
-        return effectiveA11yMode(context)
-                ? A11yReaderService.readWindowText(context, target)
-                : dumpAndExtractText(context, target);
+        if (effectiveA11yMode(context)) {
+            return A11yReaderService.readWindowText(context, target);
+        }
+        ReadResult result = dumpAndExtractText(context, target);
+        if (result.text == null) {
+            String fallback = fallbackTarget(context, target);
+            if (fallback != null) {
+                ReadResult second = A11yReaderService.readWindowText(context, fallback);
+                if (second.text != null) {
+                    return second;
+                }
+            }
+        }
+        return result;
     }
 
     /**
@@ -255,9 +301,21 @@ public final class ScreenReader {
      * sonst alle Elemente des Fensters.
      */
     public static ElementsResult readElements(Context context, String target) {
-        return effectiveA11yMode(context)
-                ? A11yReaderService.readWindowElements(context, target)
-                : dumpAndExtractElements(context, target);
+        if (effectiveA11yMode(context)) {
+            return A11yReaderService.readWindowElements(context, target);
+        }
+        ElementsResult result = dumpAndExtractElements(context, target);
+        if (result.elements == null) {
+            String fallback = fallbackTarget(context, target);
+            if (fallback != null) {
+                ElementsResult second =
+                        A11yReaderService.readWindowElements(context, fallback);
+                if (second.elements != null) {
+                    return second;
+                }
+            }
+        }
+        return result;
     }
 
     // ------------------------------------------------------------------
@@ -282,7 +340,8 @@ public final class ScreenReader {
             }
             Rect field = findInputField(xml, target);
             if (field == null) {
-                return false;
+                return A11yReaderService.isActive()
+                        && A11yReaderService.insertText(target, text);
             }
             if (runShell("input tap " + field.centerX() + " " + field.centerY())
                     .exitCode != 0) {
@@ -343,20 +402,55 @@ public final class ScreenReader {
      * Quelle 2 (Fallback): dumpsys activity activities (ResumedActivity).
      */
     public static String getFocusedPackage() {
+        List<String> all = focusedPackages();
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    /** Vordergrund-Pakete aller Bildschirme, das wahrscheinlichste zuerst. */
+    private static List<String> focusedPackages() {
         try {
             ShellResult win = runShell("dumpsys window windows");
-            String pkg = TextLogic.focusPackage(win.stdout, "mCurrentFocus", "mFocusedApp");
-            if (pkg != null) {
-                return pkg;
+            List<String> found = TextLogic.focusPackages(
+                    win.stdout, "mCurrentFocus", "mFocusedApp");
+            if (!found.isEmpty()) {
+                return found;
             }
         } catch (Throwable ignored) {
         }
         try {
             ShellResult act = runShell("dumpsys activity activities");
-            return TextLogic.focusPackage(act.stdout, "ResumedActivity", "mResumedActivity");
+            return TextLogic.focusPackages(
+                    act.stdout, "ResumedActivity", "mResumedActivity");
         } catch (Throwable ignored) {
-            return null;
+            return new ArrayList<>();
         }
+    }
+
+    /**
+     * Das Ziel steht nicht im gelesenen Baum. Auf Geräten mit zwei
+     * Bildschirmen kann das andere Vordergrund-Fenster gemeint sein:
+     * Dann dessen Paket liefern. Nur Pakete, die das System selbst als
+     * vorn liegend nennt, kommen infrage — nie irgendein Hintergrund.
+     */
+    private static String otherForeground(Context context, String xml, String target)
+            throws Exception {
+        List<String> candidates = focusedPackages();
+        String found = null;
+        if (!hasFixedTarget(context)) {
+            for (String candidate : candidates) {
+                if (!candidate.equals(target)
+                        && !extractTexts(xml, candidate).isEmpty()) {
+                    found = candidate;
+                    break;
+                }
+            }
+        }
+        DiagLog.log(context, "Ziel nicht im Baum: Ziel=" + target
+                + " fest=" + hasFixedTarget(context) + " vorn=" + candidates
+                + " oberstes=" + extractElements(xml, null).firstPackage
+                + " Zielknoten=" + xml.contains("package=\"" + target + "\"")
+                + " genommen=" + found);
+        return found;
     }
 
     // ------------------------------------------------------------------
@@ -418,6 +512,12 @@ public final class ScreenReader {
                             context.getString(R.string.note_read_from, target));
                 }
                 if (target != null) {
+                    String other = otherForeground(context, xml, target);
+                    if (other != null) {
+                        return ReadResult.success(
+                                String.join("\n", extractTexts(xml, other)),
+                                context.getString(R.string.note_read_from, other));
+                    }
                     return ReadResult.failure(
                             context.getString(R.string.error_target_not_in_dump));
                 }
@@ -499,6 +599,12 @@ public final class ScreenReader {
                             target);
                 }
                 if (target != null) {
+                    String other = otherForeground(context, xml, target);
+                    if (other != null) {
+                        ElementExtraction extraction = extractElements(xml, other);
+                        return ElementsResult.success(extraction.elements,
+                                extraction.rootBounds, other);
+                    }
                     return ElementsResult.failure(
                             context.getString(R.string.error_target_not_in_dump));
                 }

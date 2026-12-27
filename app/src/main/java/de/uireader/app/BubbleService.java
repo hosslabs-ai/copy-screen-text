@@ -960,7 +960,8 @@ public class BubbleService extends Service {
                         nowPackage = ScreenReader.getForegroundPackage(this);
                     } catch (Throwable ignored) {
                     }
-                    if (nowPackage != null && !nowPackage.equals(readPackage)) {
+                    if (nowPackage != null && !nowPackage.equals(readPackage)
+                            && !ScreenReader.isForeground(this, readPackage)) {
                         DiagLog.log(this, "Bereichs-Auswahl abgebrochen: "
                                 + "Fensterwechsel " + readPackage + " -> " + nowPackage);
                         mainHandler.post(() -> {
@@ -1488,7 +1489,7 @@ public class BubbleService extends Service {
                 // Der App darunter Zeit geben, wieder den Fokus zu bekommen.
                 sleepQuiet(400);
                 if (target != null
-                        && target.equals(ScreenReader.getForegroundPackage(this))) {
+                        && ScreenReader.isForeground(this, target)) {
                     inserted = ScreenReader.insertText(this, target, text);
                 }
             } catch (Throwable t) {
@@ -1730,6 +1731,12 @@ public class BubbleService extends Service {
             String target = resolveTarget();
             if (target == null) {
                 return null;
+            }
+            if (!sessionFixedTarget && sessionSourcePackage != null
+                    && !sessionSourcePackage.equals(target)
+                    && ScreenReader.isForeground(this, sessionSourcePackage)) {
+                // Zwei Bildschirme: die gelesene App liegt weiter vorn.
+                target = sessionSourcePackage;
             }
             if (!sessionFixedTarget && sessionSourcePackage != null
                     && !sessionSourcePackage.equals(target)) {

@@ -148,21 +148,33 @@ public final class TextLogic {
     private static final Pattern USER_PACKAGE =
             Pattern.compile("\\bu\\d+\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
 
-    /** Paket aus der ersten dumpsys-Zeile, die eine der Marken enthält. */
+    /** Erstes Paket aus {@link #focusPackages}, oder null. */
     static String focusPackage(String dump, String... markers) {
+        List<String> all = focusPackages(dump, markers);
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    /**
+     * ALLE Pakete aus den Zeilen mit einer der Marken, ohne
+     * Wiederholung. Geräte mit zwei Bildschirmen (Falt-Handys) nennen je
+     * Bildschirm ein eigenes Vordergrund-Fenster; das erste ist nicht
+     * unbedingt das, auf das der Nutzer schaut.
+     */
+    static List<String> focusPackages(String dump, String... markers) {
+        List<String> result = new ArrayList<>();
         if (dump == null) {
-            return null;
+            return result;
         }
         for (String line : dump.split("\n")) {
             for (String marker : markers) {
                 if (line.contains(marker)) {
                     Matcher matcher = USER_PACKAGE.matcher(line);
-                    if (matcher.find()) {
-                        return matcher.group(1);
+                    if (matcher.find() && !result.contains(matcher.group(1))) {
+                        result.add(matcher.group(1));
                     }
                 }
             }
         }
-        return null;
+        return result;
     }
 }

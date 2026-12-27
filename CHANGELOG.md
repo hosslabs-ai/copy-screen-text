@@ -1,5 +1,12 @@
 # Änderungen
 
+## 2.0.2
+
+- Shizuku/Porter zuerst: Fehlt nur die Freigabe, fragt CST danach
+- Scheitert das Lesen dort, versucht es die Bedienungshilfe, wenn sie an ist
+- Geräte mit zwei Bildschirmen: CST prüft jetzt beide auf das vorn liegende Fenster
+- Mehr Angaben im Diagnose-Protokoll, wenn ein Fenster nicht gelesen werden kann
+
 ## 2.0.1
 
 - Leitspruch in Beschreibung und „Über CST“

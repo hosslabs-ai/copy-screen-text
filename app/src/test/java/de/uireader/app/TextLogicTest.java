@@ -171,6 +171,17 @@ public class TextLogicTest {
         org.junit.Assert.assertNull(TextLogic.focusPackage(null, "mCurrentFocus"));
     }
 
+    /** Falt-Handy, 27.12.2026: Der Aussenbildschirm wird zuerst genannt. */
+    @Test
+    public void beideBildschirmeEinesFaltHandysWerdenGefunden() {
+        String dump = "  mCurrentFocus=Window{1a u0 com.example.launcher/.Home}\n"
+                + "  mFocusedApp=ActivityRecord{2b u0 com.example.launcher/.Home t1}\n"
+                + "  mCurrentFocus=Window{3c u0 com.example.bank/.Main}\n";
+        assertEquals(java.util.Arrays.asList("com.example.launcher", "com.example.bank"),
+                TextLogic.focusPackages(dump, "mCurrentFocus", "mFocusedApp"));
+        assertTrue(TextLogic.focusPackages(null, "mCurrentFocus").isEmpty());
+    }
+
     // ---------------- Wächter ----------------
 
     /** TextLogic muss ohne Android laufen — sonst brechen diese Tests. */

@@ -1056,7 +1056,12 @@ public class MainActivity extends Activity {
         // Tipp darauf öffnete sofort ACTION_ACCESSIBILITY_SETTINGS).
         enableA11yButton.setVisibility(ScreenReader.isA11yMode(this)
                 ? View.VISIBLE : View.GONE);
-        if (ScreenReader.effectiveA11yMode(this)) {
+        // Shizuku/Porter läuft, nur die Freigabe fehlt (etwa nach einer
+        // Neuinstallation): danach fragen, statt still auf die
+        // Bedienungshilfe auszuweichen (seit v2.0.2).
+        boolean missingGrant = !ScreenReader.isA11yMode(this)
+                && pingBinderSafe() && !permissionGrantedSafe();
+        if (ScreenReader.effectiveA11yMode(this) && (!missingGrant || permissionRequested)) {
             statusView.setText(A11yReaderService.isActive()
                     ? R.string.status_a11y_active
                     : R.string.status_a11y_inactive);
