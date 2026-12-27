@@ -7,6 +7,11 @@ try:
     root = ET.parse(sys.argv[1]).getroot()
 except (ET.ParseError, OSError):
     sys.exit(0)
+if len(sys.argv) < 3:
+    # Ohne Suchtext: kurze Übersicht für die Fehlermeldung.
+    seen = [n.get("text")[:25] for n in root.iter("node") if n.get("text")]
+    print(" / ".join(seen)[:600])
+    sys.exit(0)
 want = sys.argv[2].lower()
 hits = []
 for node in root.iter("node"):

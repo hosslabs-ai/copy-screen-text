@@ -31,36 +31,71 @@ adb shell am start -W -n "$PKG/$CODE.MainActivity"
 sleep 5
 adb exec-out screencap -p > smoke/3-mit-bedienungshilfe.png
 
-# Symbol einschalten und die Fenster einmal durchgehen. Gelesen wird die
-# Startseite von CST selbst; fotografiert wird jeder Schritt.
-tap() { # tap <Text>: tippt auf das erste Element mit diesem Text
-  adb shell uiautomator dump --windows /data/local/tmp/w.xml >/dev/null 2>&1
-  adb shell cat /data/local/tmp/w.xml > smoke/w.xml 2>/dev/null
-  POS=$(python3 .github/scripts/find.py smoke/w.xml "$1")
-  sleep 3
-  if [ -z "$POS" ]; then echo "::warning::Nicht gefunden: $1"; return 1; fi
-  adb shell input tap $POS
-  sleep 3
+# Symbol einschalten und jedes Fenster einmal bedienen. Gelesen wird die
+# Startseite von CST selbst; jeder Schritt wird fotografiert. Fehlt ein
+# erwartetes Fenster oder kommt nichts im Verlauf an, wird der Lauf rot.
+STEPS=0
+where() { # where <Text>: Mitte des Elements, das so beginnt
+  for _ in 1 2 3; do
+    adb shell uiautomator dump --windows /data/local/tmp/w.xml >/dev/null 2>&1
+    adb shell cat /data/local/tmp/w.xml > smoke/w.xml 2>/dev/null
+    POS=$(python3 .github/scripts/find.py smoke/w.xml "$1")
+    # uiautomator trennt die Bedienungshilfe kurz: warten, bis sie zurück ist.
+    sleep 3
+    [ -n "$POS" ] && return 0
+  done
+  return 1
 }
+need() { # need <Text>: muss sichtbar sein
+  if where "$1"; then STEPS=$((STEPS + 1)); return 0; fi
+  echo "::error::Nicht gefunden: $1 | sichtbar: $(python3 .github/scripts/find.py smoke/w.xml)"
+  WALK=1; return 1
+}
+tap() { need "$1" && adb shell input tap $POS && sleep 2; }
 shot() { adb exec-out screencap -p > "smoke/$1.png"; }
+history_has() { # history_has <Text>: steht im Kopier-Verlauf der App
+  if adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -q "$1"; then
+    STEPS=$((STEPS + 1))
+  else
+    echo "::error::Nicht im Verlauf angekommen: $1"; WALK=1
+  fi
+}
+top() { adb shell input swipe 540 900 540 2000 200; adb shell input swipe 540 900 540 2000 200; sleep 2; }
+WALK=0
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
-tap "Show floating icon" || { adb shell input swipe 500 1500 500 700 300; sleep 2; tap "Show floating icon"; }
-shot 4-symbol
-tap "Copy" && shot 5-menue
-tap "Pick one piece"; shot 6-markieren
-tap "CST — Copy Screen Text" && shot 7-umfang
+for _ in 1 2 3 4; do
+  where "Show floating icon" && break
+  adb shell input swipe 540 1700 540 1100 400; sleep 2
+done
+tap "Show floating icon"; top; shot 4-symbol
+
+# Alles kopieren
+tap "Copy"; shot 5-menue; tap "Copy everything"; sleep 3
+history_has "Read mode"
+
+# Stück wählen: Markierungen, Umfang, Verfeinern, Zurück-Taste schliesst
+tap "Copy"; tap "Pick one piece"; shot 6-markieren
+tap "Read mode"; shot 7-umfang
 tap "Just this piece"; shot 8-verfeinern
+need "Copy selection"
 adb shell input keyevent KEYCODE_BACK; sleep 2
-adb shell input keyevent KEYCODE_BACK; sleep 2; shot 9-zu
-adb shell am start -W -n "$PKG/$CODE.MainActivity"; sleep 3
-tap "Copy" && tap "Draw a frame"; shot 10-rahmen
-adb shell input swipe 200 900 800 1200 1200; sleep 2; shot 11-rahmen-steht
-tap "OK"; sleep 2; shot 12-rahmen-kopiert
-tap "Copy" && tap "Translate chat" && tap "Just write"; shot 13-chat
+adb shell input keyevent KEYCODE_BACK; sleep 2; shot 9-geschlossen
+
+# Rahmen
+adb shell am start -W -n "$PKG/$CODE.MainActivity"; sleep 3; top
+tap "Copy"; tap "Draw a frame"
+adb shell input swipe 60 700 1000 1300 1200; sleep 2; shot 10-rahmen
+tap "OK"; sleep 3; shot 11-rahmen-kopiert
+
+# Chat übersetzen: ohne Übersetzer-App erscheint die Einrichtung
+tap "Copy"; tap "Translate chat"; shot 12-chat-markieren
+tap "Just write"; shot 13-chat-einrichten
+need "View on F-Droid"
+echo "::notice::Durchgeklickt: $STEPS Schritte bestanden"
 
 adb logcat -d > smoke/logcat.txt
-FAIL=0
+FAIL=${WALK:-0}
 if grep -q "FATAL EXCEPTION" smoke/logcat.txt && grep -A3 "FATAL EXCEPTION" smoke/logcat.txt | grep -q "$PKG"; then
   echo "::error::App ist abgestürzt (siehe logcat.txt im Artefakt 'rauchtest')"
   grep -A20 "FATAL EXCEPTION" smoke/logcat.txt | head -60
