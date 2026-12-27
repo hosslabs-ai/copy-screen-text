@@ -2,7 +2,8 @@
 
 > **English** · [Deutsch](README.de.md)
 
-**Copy text from your screen, even where the app won't let you.**
+**CST gives you back the freedom over your own screen.
+If you can read it, you can copy it.**
 
 A chat in a banking app could not be copied, and the screenshot came out black.
 But the text was right there. That annoyance became CST: it takes the text

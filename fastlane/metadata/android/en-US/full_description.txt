@@ -1,3 +1,5 @@
+CST gives you back the freedom over your own screen. If you can read it, you can copy it.
+
 Copy Screen Text reads the text of the currently visible window from the UI tree (the Android accessibility hierarchy) instead of taking a screenshot. That is why it also works where screenshots are blocked by FLAG_SECURE (e.g. banking apps): the block stops image capture, not the text nodes of the interface.
 
 The app is general-purpose — it works with any app and any window. Auto mode is the default; no target app needs to be configured. The result goes to the clipboard and is also shown in the app, where it can be copied or shared.

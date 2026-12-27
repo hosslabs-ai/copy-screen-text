@@ -161,6 +161,7 @@ public class MainActivity extends Activity {
     private TextView versionLabel;
     private TextView historyTitle;
     private LinearLayout historyList;
+    private Button clearHistoryButton;
     /** GitHub-Organisationsseite (Fusszeilen-Logo und -Zeile, seit v1.14). */
     private static final String GITHUB_ORG_URL = "https://github.com/hosslabs-ai";
     private static final String RELEASES_URL =
@@ -227,6 +228,15 @@ public class MainActivity extends Activity {
         versionLabel.setText("v" + appVersionName());
         historyTitle = findViewById(R.id.historyTitle);
         historyList = findViewById(R.id.historyList);
+        clearHistoryButton = findViewById(R.id.btnClearHistory);
+        clearHistoryButton.setOnClickListener(v -> {
+            CopyHistory.clear(this);
+            lastSeenResult = null;
+            showOutput("", false);
+            refreshHistory();
+            Toast.makeText(this, R.string.toast_history_cleared,
+                    Toast.LENGTH_SHORT).show();
+        });
         findViewById(R.id.footerLogo).setOnClickListener(v -> openLink(GITHUB_ORG_URL));
         TextView footerGithub = findViewById(R.id.footerGithub);
         footerGithub.setPaintFlags(
@@ -433,6 +443,7 @@ public class MainActivity extends Activity {
         boolean hasEntries = !entries.isEmpty();
         historyTitle.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
         historyList.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
+        clearHistoryButton.setVisibility(hasEntries ? View.VISIBLE : View.GONE);
         float density = getResources().getDisplayMetrics().density;
         for (String entry : entries) {
             TextView item = new TextView(this);

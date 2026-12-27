@@ -14,6 +14,10 @@ Für jeden, der an CST arbeitet, auch für KI-Helfer.
    Rahmenziehen dürfen den Bildschirm kurz belegen, und Wischen oder Tippen beendet es.
 6. **Nach jeder Fehlerbehebung die Testliste unten durchgehen.**
 7. Die `applicationId` nach der ersten Veröffentlichung nie mehr ändern.
+8. **Nichts beschneiden.** CST gibt dem Nutzer die Freiheit über seinen Bildschirm zurück.
+   CST kopiert, was da ist. Kein Filtern, Kürzen oder Verschönern
+   des Textes; wer weniger will, nimmt „Stück wählen“ oder „Rahmen ziehen“.
+   Das gilt auch für Passwörter: Es sind die eigenen des Nutzers.
 
 ## Regeln für den Code (aus v1.15)
 
@@ -64,6 +68,6 @@ Jeweils einmal im Modus Shizuku/Porter und einmal im Modus Bedienungshilfe:
 `fdroid/io.github.hosslabs_ai.copyscreentext.yml` ist der Entwurf der Anmeldung.
 F-Droid verlangt in der Regel 6 Monate öffentliche Entwicklung oder nachweisbare
 Nutzer (Stand Dezember 2026, vor dem Antrag neu prüfen).
-Voraussetzung ist außerdem die Version auf GitHub mit der Marke `v2.0`. F-Droid baut und
+Voraussetzung ist außerdem die Version auf GitHub mit der Marke `v2.0.1`. F-Droid baut und
 signiert selbst; die Fassung von dort und die von GitHub lassen sich daher nicht
 gegenseitig aktualisieren.

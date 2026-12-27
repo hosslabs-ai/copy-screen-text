@@ -199,7 +199,7 @@
     <!-- Menu and "About CST" (since v2.0) -->
     <string name="menu_about">About CST</string>
     <string name="menu_releases">Latest version (website)</string>
-    <string name="about_text">Version %1$s\n\nInvented by Joachim “Hoss” Ehmann · Hoss Labs\n\nHow it came about: a chat in a banking app could not be copied, and the screenshot came out black. But the text was right there. So CST takes the text straight from the window instead of from a picture.\n\nCST has no internet access. What you read stays on your device until you pass it on yourself.\n\n© 2026 Joachim Ehmann (Hoss Labs). Free software under the GNU GPL, version 3 or later: you may share and change CST. There is no warranty of any kind.\n\nSource code and license: https://github.com/hosslabs-ai/copy-screen-text</string>
+    <string name="about_text">Version %1$s\n\nInvented by Joachim “Hoss” Ehmann · Hoss Labs\n\nCST gives you back the freedom over your own screen. If you can read it, you can copy it.\n\nHow it came about: a chat in a banking app could not be copied, and the screenshot came out black. But the text was right there. So CST takes the text straight from the window instead of from a picture.\n\nCST has no internet access. What you read stays on your device until you pass it on yourself.\n\n© 2026 Joachim Ehmann (Hoss Labs). Free software under the GNU GPL, version 3 or later: you may share and change CST. There is no warranty of any kind.\n\nSource code and license: https://github.com/hosslabs-ai/copy-screen-text</string>
     <string name="translate_chooser_title">Translate with …</string>
     <string name="translate_no_app">No suitable translation app found. You can copy or share the text instead.</string>
     <!-- Translate a chat (since v2.0) -->
@@ -217,4 +217,6 @@
     <string name="chat_setup">CST translates with the free app “Offline Translator”, which works on your device. Please install it once, open it and download both languages there, for example English and Spanish.</string>
     <string name="chat_setup_open">View on F-Droid</string>
     <string name="collect_title">Collect pieces</string>
+    <string name="btn_clear_history">Clear list</string>
+    <string name="toast_history_cleared">List cleared.</string>
 </resources>

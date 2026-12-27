@@ -569,10 +569,6 @@ public class A11yReaderService extends AccessibilityService {
 
     /** Text des Knotens; ersatzweise die Inhaltsbeschreibung, wenn der Text leer ist. */
     private static String nodeText(AccessibilityNodeInfo node) {
-        // Passwortfelder nie übernehmen (seit v1.15), auch nicht als Punkte.
-        if (node.isPassword()) {
-            return null;
-        }
         CharSequence text = node.getText();
         if (text != null && text.toString().trim().length() > 0) {
             return text.toString();

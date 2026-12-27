@@ -100,6 +100,16 @@ if [ "$AFTER" != "$BEFORE" ]; then STEPS=$((STEPS + 1)); else
 tap "Copy"; tap "Translate chat"; shot 12-chat-markieren
 tap "Just write"; shot 13-chat-einrichten
 need "View on F-Droid"
+# Liste leeren: danach darf nichts mehr gespeichert sein
+adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell am start -W -n "$PKG/$CODE.MainActivity"; sleep 3
+for _ in 1 2 3 4 5; do
+  where "Clear list" && break
+  adb shell input swipe 540 1800 540 900 400; sleep 2
+done
+tap "Clear list"; shot 14-liste-leer
+if adb shell run-as $PKG cat shared_prefs/uireader.xml | grep -qE 'copy_history|last_result'; then
+  echo "::error::Liste nicht geleert"; WALK=1; else STEPS=$((STEPS + 1)); fi
 echo "::notice::Durchgeklickt: $STEPS Schritte bestanden"
 
 adb logcat -d > smoke/logcat.txt

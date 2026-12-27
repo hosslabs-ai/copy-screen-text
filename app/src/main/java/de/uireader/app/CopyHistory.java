@@ -57,6 +57,13 @@ public final class CopyHistory {
         save(context, entries, times);
     }
 
+    /** Verlauf und letztes Ergebnis sofort löschen („Liste leeren"). */
+    public static void clear(Context context) {
+        prefs(context).edit().remove(PREF_COPY_HISTORY)
+                .remove(ScreenReader.PREF_LAST_RESULT)
+                .remove(ScreenReader.PREF_LAST_RESULT_TS).apply();
+    }
+
     /** Aktuelle Einträge, neueste zuerst; Abgelaufenes wird entfernt. */
     public static List<String> get(Context context) {
         return new ArrayList<>(load(context).keySet());

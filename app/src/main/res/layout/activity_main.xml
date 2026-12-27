@@ -387,6 +387,16 @@
         android:orientation="vertical"
         android:visibility="gone" />
 
+    <Button
+        android:id="@+id/btnClearHistory"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="@color/accent_coral"
+        android:textColor="@color/on_accent"
+        android:text="@string/btn_clear_history"
+        android:visibility="gone" />
+
     <!-- Hoss-Labs-Logo als Fußzeile (seit v1.9 das quadratische
          Leder-Logo statt des alten Querformats — deshalb groesser).
          Seit v1.14 antippbar: öffnet die GitHub-Organisationsseite;

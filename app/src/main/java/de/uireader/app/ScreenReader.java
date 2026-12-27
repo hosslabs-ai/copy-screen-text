@@ -553,10 +553,6 @@ public final class ScreenReader {
     /** Text des Knotens; ersatzweise die Inhaltsbeschreibung — wie im
      *  Bedienungshilfe-Modus (fehlte im Shizuku-Modus bis v1.14). */
     private static String nodeText(XmlPullParser parser) {
-        if ("true".equals(parser.getAttributeValue(null, "password"))) {
-            // Passwortfelder nie übernehmen (seit v1.15).
-            return null;
-        }
         String text = parser.getAttributeValue(null, "text");
         return text != null && !text.trim().isEmpty()
                 ? text : parser.getAttributeValue(null, "content-desc");

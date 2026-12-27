@@ -1,5 +1,12 @@
 # Änderungen
 
+## 2.0.1
+
+- Leitspruch in Beschreibung und „Über CST“
+- Knopf „Liste leeren“ löscht alle gemerkten Kopien sofort
+- Passwortfelder werden nicht mehr übersprungen. Verdeckte Passwörter gibt Android
+  selbst meist nur als Punkte heraus
+
 ## 2.0
 
 Diese Fassung hat eine neue App-Kennung. Sie installiert sich neben der alten
@@ -19,7 +26,7 @@ Version; die alte bitte danach deinstallieren.
 
 - Der Rahmen erscheint sofort, gelesen wird nebenbei
 - Ist der gewählte Lese-Weg nicht bereit, nimmt CST automatisch den anderen
-- Kopierte Texte werden nach 24 Stunden gelöscht, Passwortfelder nie gelesen
+- Kopierte Texte werden nach 24 Stunden gelöscht
 - Aus v1.15 übernommen: Kopien ohne Vorschau, Zeitlimit gegen Einfrieren
 
 ### Behobene Fehler

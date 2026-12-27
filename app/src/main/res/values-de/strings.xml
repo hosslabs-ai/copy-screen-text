@@ -199,7 +199,7 @@
     <!-- Menü und „Über CST" (seit v2.0) -->
     <string name="menu_about">Über CST</string>
     <string name="menu_releases">Neueste Version (Webseite)</string>
-    <string name="about_text">Version %1$s\n\nErfunden von Joachim „Hoss“ Ehmann · Hoss Labs\n\nWie es dazu kam: Ein Chat in einer Banking-App ließ sich nicht kopieren, und der Screenshot war schwarz. Der Text stand aber da. Also holt CST den Text direkt aus dem Fenster statt aus einem Bild.\n\nCST hat keinen Internetzugriff. Was du liest, bleibt auf deinem Gerät, bis du es selbst weitergibst.\n\n© 2026 Joachim Ehmann (Hoss Labs). Freie Software unter der GNU GPL Version 3 oder neuer: Du darfst CST weitergeben und verändern. Ohne jede Gewährleistung.\n\nQuelltext und Lizenz: https://github.com/hosslabs-ai/copy-screen-text</string>
+    <string name="about_text">Version %1$s\n\nErfunden von Joachim „Hoss“ Ehmann · Hoss Labs\n\nCST gibt dir die Freiheit über deinen eigenen Bildschirm zurück. Was du lesen kannst, kannst du auch kopieren.\n\nWie es dazu kam: Ein Chat in einer Banking-App ließ sich nicht kopieren, und der Screenshot war schwarz. Der Text stand aber da. Also holt CST den Text direkt aus dem Fenster statt aus einem Bild.\n\nCST hat keinen Internetzugriff. Was du liest, bleibt auf deinem Gerät, bis du es selbst weitergibst.\n\n© 2026 Joachim Ehmann (Hoss Labs). Freie Software unter der GNU GPL Version 3 oder neuer: Du darfst CST weitergeben und verändern. Ohne jede Gewährleistung.\n\nQuelltext und Lizenz: https://github.com/hosslabs-ai/copy-screen-text</string>
     <string name="translate_chooser_title">Übersetzen mit …</string>
     <string name="translate_no_app">Keine passende Übersetzungs-App gefunden. Der Text lässt sich stattdessen kopieren oder teilen.</string>
     <!-- Chat übersetzen (seit v2.0) -->
@@ -217,4 +217,6 @@
     <string name="chat_setup">Zum Übersetzen nutzt CST die freie App „Offline Translator“. Sie arbeitet auf deinem Gerät. Bitte einmal installieren, öffnen und dort beide Sprachen laden, zum Beispiel Deutsch und Spanisch.</string>
     <string name="chat_setup_open">Bei F-Droid ansehen</string>
     <string name="collect_title">Stücke sammeln</string>
+    <string name="btn_clear_history">Liste leeren</string>
+    <string name="toast_history_cleared">Liste geleert.</string>
 </resources>
