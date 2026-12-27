@@ -3,6 +3,7 @@ package de.uireader.app;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.PersistableBundle;
 
 /**
@@ -44,9 +45,26 @@ public final class Clips {
         if (rememberAsLast) {
             ui.getSharedPreferences(ScreenReader.PREFS_NAME, Context.MODE_PRIVATE).edit()
                     .putString(ScreenReader.PREF_LAST_RESULT, text)
+                    .putLong(ScreenReader.PREF_LAST_RESULT_TS,
+                            System.currentTimeMillis())
                     .apply();
         }
         CopyHistory.add(ui, text);
+    }
+
+    /** Letztes Ergebnis; nach 24 Stunden wird es gelöscht und ist null. */
+    public static String lastResult(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(
+                ScreenReader.PREFS_NAME, Context.MODE_PRIVATE);
+        String last = prefs.getString(ScreenReader.PREF_LAST_RESULT, null);
+        if (last != null && CopyHistory.isExpired(
+                prefs.getLong(ScreenReader.PREF_LAST_RESULT_TS, 0),
+                System.currentTimeMillis())) {
+            prefs.edit().remove(ScreenReader.PREF_LAST_RESULT)
+                    .remove(ScreenReader.PREF_LAST_RESULT_TS).apply();
+            return null;
+        }
+        return last;
     }
 
     /** Diagnose-Protokoll kopieren: kein Bildschirmtext, kein Verlauf. */

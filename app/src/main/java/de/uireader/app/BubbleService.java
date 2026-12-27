@@ -10,12 +10,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
@@ -101,6 +104,8 @@ public class BubbleService extends Service {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean reading = false;
+    /** Dienst beendet: Späte Ergebnisse dürfen kein Fenster mehr öffnen. */
+    private volatile boolean destroyed = false;
 
     // Auswahl-Menü an der Blase und Auswahlmodus (seit v1.12)
     private View menuView;
@@ -112,6 +117,17 @@ public class BubbleService extends Service {
     private static final int MODE_SINGLE = 0;
     private static final int MODE_COLLECT = 1;
     private static final int MODE_FRAME = 2;
+    /** Chat übersetzen (seit v2.0): Nachricht antippen, Antwort schreiben. */
+    private static final int MODE_CHAT = 3;
+
+    /** Sprachen des Gegenübers, durch Antippen gewechselt. */
+    private static final String[] CHAT_LANGUAGES =
+            {"es", "ca", "en", "de", "fr", "it", "pt"};
+    private static final String PREF_CHAT_LANGUAGE = "chat_language";
+    /** Läuft die aktuelle Auswahl für den Chat-Übersetzer? */
+    private boolean chatMode = false;
+    /** Angefangene Antwort; überlebt Drehen, Zuklappen und Schliessen. */
+    private String chatDraft = "";
 
     // Sitzungs-Zustand der laufenden Auswahl (seit v1.14): die zuletzt
     // gelesenen Elemente (mit Grenzen) — Grundlage der Umfang-Auswahl
@@ -121,15 +137,15 @@ public class BubbleService extends Service {
      *  (seit v1.14.1). Die Bereichs-Auswahl prüft damit beim „OK", ob
      *  das Vordergrund-Fenster noch dasselbe ist — sonst wird nichts
      *  kopiert (Gerätefehler 18.12.2026: Hintergrund-Fenster gelesen). */
-    private String sessionSourcePackage;
+    private volatile String sessionSourcePackage;
     /** Festes Ziel-Paket aktiv? Dann ist die Vordergrund-Prüfung aus
      *  (das gesetzte Ziel ist dann ausdrücklich gewollt). */
-    private boolean sessionFixedTarget;
+    private volatile boolean sessionFixedTarget;
     /** Stopp-Schalter und Lauf-Flag des Scroll-Stichs. */
     private volatile boolean stitchStop = false;
     private volatile boolean stitchRunning = false;
     /** Sicherheitsgrenzen des Scroll-Stichs (endlose Feeds). */
-    private static final int MAX_STITCH_STEPS = 12;
+    private static final int MAX_STITCH_STEPS = 30;
     private static final int MAX_STITCH_ELEMENTS = 400;
     /** Wartezeit nach jeder Scroll-Geste, bis neu gelesen wird. */
     private static final long STITCH_SETTLE_MS = 800;
@@ -140,8 +156,16 @@ public class BubbleService extends Service {
     private int downParamX;
     private int downParamY;
     private boolean dragged;
+    private boolean longPressed;
+    private long bubbleDownAt;
+    private long menuClosedOutsideAt = -1000;
+
+    /** Letzter Platz der kleinen Fenster (-1: noch nie verschoben). */
+    private int panelX = -1;
+    private int panelY = -1;
     private final Runnable longPressRunnable = () -> {
         if (!dragged) {
+            longPressed = true;
             toast(LocaleSupport.wrap(this).getString(R.string.toast_bubble_hidden));
             stopSelf();
         }
@@ -157,11 +181,74 @@ public class BubbleService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        running = true;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         createNotificationChannel();
-        startForegroundWithNotification();
+        try {
+            startForegroundWithNotification();
+        } catch (RuntimeException e) {
+            // Android verweigert den Start (z. B. Neustart im Hintergrund).
+            DiagLog.log(this, "Symbol-Start verweigert: " + e);
+            stopSelf();
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            // Erlaubnis inzwischen entzogen: beenden statt abstürzen.
+            stopSelf();
+            return;
+        }
+        running = true;
         showBubble();
+    }
+
+    /**
+     * Drehen oder Auf-/Zuklappen: Offene Auswahl und Menü schliessen (ihre
+     * Positionen stimmen nicht mehr) und die Blase in den neuen
+     * Bildschirm zurückholen. Läuft gerade das automatische
+     * Weiterlesen, wird es mit dem bisher Gelesenen beendet.
+     */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        removeBubbleMenu();
+        if (stitchRunning) {
+            stitchStop = true;
+        } else if (selecting) {
+            closeSelection();
+        }
+        if (bubbleView != null) {
+            clampBubble();
+            updateBubbleLayout();
+        }
+    }
+
+    /** Blase vollständig im sichtbaren Bereich halten. */
+    private void clampBubble() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        bubbleParams.x = Math.max(0,
+                Math.min(bubbleParams.x, dm.widthPixels - bubbleSizePx));
+        bubbleParams.y = Math.max(0,
+                Math.min(bubbleParams.y, dm.heightPixels - bubbleSizePx));
+    }
+
+    private void updateBubbleLayout() {
+        try {
+            windowManager.updateViewLayout(bubbleView, bubbleParams);
+        } catch (RuntimeException ignored) {
+            // Blase wurde gerade entfernt.
+        }
+    }
+
+    /** Fenster einblenden; ohne Erlaubnis Dienst beenden statt abstürzen. */
+    private void addOverlay(View view, WindowManager.LayoutParams params) {
+        if (destroyed) {
+            return;
+        }
+        try {
+            windowManager.addView(view, params);
+        } catch (RuntimeException e) {
+            DiagLog.log(this, "Overlay verweigert: " + e);
+            stopSelf();
+        }
     }
 
     @Override
@@ -176,6 +263,8 @@ public class BubbleService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        destroyed = true;
+        stitchStop = true;
         mainHandler.removeCallbacks(longPressRunnable);
         removeBubbleMenu();
         closeSelection();
@@ -252,7 +341,7 @@ public class BubbleService extends Service {
 
         bubble.setOnTouchListener(this::onBubbleTouch);
         bubbleView = bubble;
-        windowManager.addView(bubbleView, bubbleParams);
+        addOverlay(bubbleView, bubbleParams);
     }
 
     private void removeBubble() {
@@ -273,9 +362,14 @@ public class BubbleService extends Service {
                 downParamX = bubbleParams.x;
                 downParamY = bubbleParams.y;
                 dragged = false;
+                longPressed = false;
+                bubbleDownAt = SystemClock.uptimeMillis();
                 mainHandler.postDelayed(longPressRunnable, LONG_PRESS_MS);
                 return true;
             case MotionEvent.ACTION_MOVE: {
+                if (longPressed || bubbleView == null) {
+                    return true;
+                }
                 float dx = event.getRawX() - downRawX;
                 float dy = event.getRawY() - downRawY;
                 float threshold = DRAG_THRESHOLD_DP
@@ -287,14 +381,16 @@ public class BubbleService extends Service {
                 if (dragged) {
                     bubbleParams.x = downParamX + Math.round(dx);
                     bubbleParams.y = downParamY + Math.round(dy);
-                    windowManager.updateViewLayout(bubbleView, bubbleParams);
+                    clampBubble();
+                    updateBubbleLayout();
                 }
                 return true;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 mainHandler.removeCallbacks(longPressRunnable);
-                if (event.getAction() == MotionEvent.ACTION_UP && !dragged) {
+                if (event.getAction() == MotionEvent.ACTION_UP
+                        && !dragged && !longPressed) {
                     toggleBubbleMenu();
                 }
                 return true;
@@ -335,7 +431,7 @@ public class BubbleService extends Service {
             // länger läuft (sein Basis-Kontext stammt vom Dienststart).
             Context ui = LocaleSupport.wrap(this);
             try {
-                boolean a11yMode = ScreenReader.isA11yMode(this);
+                boolean a11yMode = ScreenReader.effectiveA11yMode(this);
                 if (!ScreenReader.isEngineReady(this)) {
                     toastLong(ui.getString(a11yMode
                             ? R.string.toast_bubble_a11y_not_ready
@@ -383,6 +479,10 @@ public class BubbleService extends Service {
         if (selecting) {
             return;
         }
+        if (Math.abs(menuClosedOutsideAt - bubbleDownAt) < 80) {
+            // Derselbe Tipp hat das Menü gerade geschlossen.
+            return;
+        }
         if (menuView != null) {
             removeBubbleMenu();
         } else {
@@ -400,6 +500,14 @@ public class BubbleService extends Service {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundResource(R.drawable.block_background);
         panel.setPadding(pad, pad, pad, pad);
+        // Tipp neben das Menü: Menü weg, der Tipp erreicht die App.
+        panel.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
+                menuClosedOutsideAt = SystemClock.uptimeMillis();
+                removeBubbleMenu();
+            }
+            return false;
+        });
 
         Button copyAll = makeMenuButton(R.string.menu_copy_all, v -> {
             removeBubbleMenu();
@@ -417,13 +525,16 @@ public class BubbleService extends Service {
             removeBubbleMenu();
             startSelection(MODE_FRAME);
         });
-        Button cancel = makeMenuButton(R.string.menu_cancel, v -> removeBubbleMenu());
-
-        panel.addView(copyAll, menuButtonParams(buttonHeight, gap));
-        panel.addView(pickPiece, menuButtonParams(buttonHeight, gap));
-        panel.addView(collectPieces, menuButtonParams(buttonHeight, gap));
-        panel.addView(pickFrame, menuButtonParams(buttonHeight, gap));
-        panel.addView(cancel, menuButtonParams(buttonHeight, 0));
+        Button chat = makeMenuButton(R.string.menu_chat, v -> {
+            removeBubbleMenu();
+            startSelection(MODE_CHAT);
+        });
+        int width = Math.round(280 * density);
+        panel.addView(buttonRow(copyAll, pickPiece, gap),
+                new LinearLayout.LayoutParams(width, buttonHeight));
+        panel.addView(buttonRow(pickFrame, collectPieces, gap),
+                new LinearLayout.LayoutParams(width, buttonHeight));
+        panel.addView(chat, new LinearLayout.LayoutParams(width, buttonHeight));
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -431,7 +542,8 @@ public class BubbleService extends Service {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 // NOT_FOCUSABLE wie bei der Blase: Die App darunter
                 // behält Fokus und Vordergrund.
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         // Standard: direkt unter der Blase; das Nachjustieren unten
@@ -440,7 +552,7 @@ public class BubbleService extends Service {
         params.y = bubbleParams.y + bubbleSizePx + gap;
 
         menuView = panel;
-        windowManager.addView(panel, params);
+        addOverlay(panel, params);
         panel.post(() -> clampMenuPosition(panel, params));
     }
 
@@ -520,11 +632,15 @@ public class BubbleService extends Service {
         if (reading || selecting) {
             return;
         }
+        if (mode == MODE_FRAME) {
+            startFrameSelection();
+            return;
+        }
         reading = true;
         executor.execute(() -> {
             Context ui = LocaleSupport.wrap(this);
             try {
-                boolean a11yMode = ScreenReader.isA11yMode(this);
+                boolean a11yMode = ScreenReader.effectiveA11yMode(this);
                 if (!ScreenReader.isEngineReady(this)) {
                     toastLong(ui.getString(a11yMode
                             ? R.string.toast_bubble_a11y_not_ready
@@ -563,16 +679,13 @@ public class BubbleService extends Service {
                         && prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "") != null
                         && !prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "").isEmpty();
                 mainHandler.post(() -> {
+                    if (destroyed) {
+                        return;
+                    }
                     sessionSourcePackage = sourcePackage;
                     sessionFixedTarget = fixedTargetActive;
-                    if (mode == MODE_FRAME) {
-                        sessionElements = bounded;
-                        if (!bounded.isEmpty()) {
-                            showFrameOverlay(bounded, rootBounds, sourcePackage);
-                        } else {
-                            toastLong(ui.getString(R.string.toast_no_elements));
-                        }
-                    } else if (!bounded.isEmpty()) {
+                    chatMode = mode == MODE_CHAT;
+                    if (!bounded.isEmpty()) {
                         sessionElements = bounded;
                         showSelectionOverlay(bounded, rootBounds,
                                 mode == MODE_COLLECT, sourcePackage);
@@ -589,6 +702,63 @@ public class BubbleService extends Service {
                 reading = false;
             }
         });
+    }
+
+    /** Ergebnis des Lesens, das neben dem schon sichtbaren Rahmen läuft. */
+    private static final class FrameRead {
+        volatile List<ScreenReader.TextElement> elements;
+        volatile String error;
+        volatile String sourcePackage;
+    }
+
+    /**
+     * Rahmen-Auswahl: Der Rahmen erscheint sofort, gelesen wird
+     * daneben. „OK" läuft auf demselben Arbeits-Faden und wartet damit
+     * von selbst, bis das Lesen fertig ist.
+     */
+    private void startFrameSelection() {
+        Context ui = LocaleSupport.wrap(this);
+        if (!ScreenReader.isEngineReady(this)) {
+            toastLong(ui.getString(ScreenReader.isA11yMode(this)
+                    ? R.string.toast_bubble_a11y_not_ready
+                    : R.string.toast_bubble_shizuku_not_ready));
+            return;
+        }
+        SharedPreferences prefs =
+                getSharedPreferences(ScreenReader.PREFS_NAME, MODE_PRIVATE);
+        String fixed = prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "");
+        sessionFixedTarget = prefs.getBoolean(ScreenReader.PREF_USE_FIXED_TARGET, false)
+                && fixed != null && !fixed.isEmpty();
+        chatMode = false;
+        FrameRead read = new FrameRead();
+        reading = true;
+        executor.execute(() -> {
+            try {
+                String target = resolveTarget();
+                if (target == null) {
+                    read.error = ui.getString(R.string.toast_bubble_no_foreground);
+                    return;
+                }
+                ScreenReader.ElementsResult result =
+                        ScreenReader.readElements(ui, target);
+                if (result.elements == null) {
+                    read.error = ui.getString(R.string.toast_bubble_text_prefix,
+                            firstLine(ui, result.error));
+                    return;
+                }
+                read.sourcePackage = result.sourcePackage;
+                read.elements = result.elements;
+                DiagLog.log(this, "Rahmen: Elemente=" + result.elements.size()
+                        + " Quelle=" + result.sourcePackage + " Wurzel="
+                        + (result.rootBounds != null
+                        ? result.rootBounds.toShortString() : "null"));
+            } catch (Throwable t) {
+                read.error = ui.getString(R.string.toast_bubble_error, t.getMessage());
+            } finally {
+                reading = false;
+            }
+        });
+        showFrameOverlay(read);
     }
 
     /**
@@ -618,6 +788,8 @@ public class BubbleService extends Service {
         marks.setElements(elements);
         marks.setCollectMode(collect);
         marks.setOnPickListener(this::onElementPicked);
+        // Wischen oder daneben tippen heisst: CST soll aus dem Weg.
+        marks.setOnDismissListener(this::closeSelection);
         container.addView(marks, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -630,8 +802,8 @@ public class BubbleService extends Service {
         bar.setPadding(pad, pad, pad, pad);
 
         TextView hint = new TextView(this);
-        hint.setText(collect
-                ? R.string.selection_hint_collect : R.string.selection_hint);
+        hint.setText(collect ? R.string.selection_hint_collect
+                : chatMode ? R.string.selection_hint_chat : R.string.selection_hint);
         hint.setTextSize(14);
         hint.setTextColor(getColor(R.color.ink));
         bar.addView(hint, new LinearLayout.LayoutParams(
@@ -656,6 +828,16 @@ public class BubbleService extends Service {
             bar.addView(copyCollected, copyParams);
         }
 
+        if (chatMode) {
+            // Ohne Nachricht gleich selbst schreiben.
+            Button writeOnly = makeMenuButton(R.string.chat_write_only,
+                    v -> showChatWindow(null));
+            LinearLayout.LayoutParams writeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Math.round(44 * density));
+            writeParams.rightMargin = Math.round(6 * density);
+            bar.addView(writeOnly, writeParams);
+        }
         Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
         bar.addView(cancel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -679,7 +861,7 @@ public class BubbleService extends Service {
         params.y = 0;
 
         selectionView = container;
-        windowManager.addView(selectionView, params);
+        addOverlay(selectionView, params);
 
         // Diagnose (v1.13-Korrektur Rahmenversatz): gemessenen Fenster-
         // Versatz der Markierungs-Ansicht, Wurzelgrenzen des gelesenen
@@ -710,8 +892,7 @@ public class BubbleService extends Service {
      * Leserichtung und kopiert sie am Stück. Das Fenster ist
      * NOT_FOCUSABLE wie das Markierungs-Overlay.
      */
-    private void showFrameOverlay(List<ScreenReader.TextElement> elements,
-                                  Rect rootBounds, String sourcePackage) {
+    private void showFrameOverlay(FrameRead read) {
         selecting = true;
         if (bubbleView != null) {
             bubbleView.setVisibility(View.INVISIBLE);
@@ -720,6 +901,7 @@ public class BubbleService extends Service {
 
         FrameLayout container = new FrameLayout(this);
         FrameSelectionView frameView = new FrameSelectionView(this);
+        frameView.setOnDismissListener(this::closeSelection);
         container.addView(frameView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -756,11 +938,22 @@ public class BubbleService extends Service {
             // Installer, kopiert wurde der Vivaldi-Baum dahinter).
             // Bei festem Ziel-Paket entfällt die Probe (gewollt).
             Rect frame = frameView.frameOnScreen();
-            List<ScreenReader.TextElement> snapshot = new ArrayList<>(elements);
-            String readPackage = sessionSourcePackage;
             boolean fixedTarget = sessionFixedTarget;
+            if (destroyed) {
+                return;
+            }
             ok.setEnabled(false);
             executor.execute(() -> {
+                List<ScreenReader.TextElement> snapshot = read.elements;
+                String readPackage = read.sourcePackage;
+                if (snapshot == null) {
+                    mainHandler.post(() -> {
+                        toastLong(read.error != null ? read.error
+                                : ui.getString(R.string.toast_no_elements));
+                        closeSelection();
+                    });
+                    return;
+                }
                 if (!fixedTarget && readPackage != null) {
                     String nowPackage = null;
                     try {
@@ -839,25 +1032,7 @@ public class BubbleService extends Service {
         params.y = 0;
 
         selectionView = container;
-        windowManager.addView(selectionView, params);
-
-        // Diagnose wie beim Markierungs-Overlay (seit v1.14.1 auch
-        // hier): gemessener Fenster-Versatz, Wurzelgrenzen des
-        // gelesenen Fensters, Anzeigegrösse und das Paket, aus dem
-        // die Elemente stammen — damit lässt sich auf echter Hardware
-        // ablesen, ob wieder ein falsches Fenster gelesen wurde.
-        frameView.post(() -> {
-            int[] origin = frameView.screenOrigin();
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            String first = elements.isEmpty() || elements.get(0).bounds == null
-                    ? "null" : elements.get(0).bounds.toShortString();
-            DiagLog.log(this, "Bereichs-Overlay: Versatz=" + origin[0] + "," + origin[1]
-                    + " Wurzel=" + (rootBounds != null ? rootBounds.toShortString() : "null")
-                    + " Anzeige=" + dm.widthPixels + "x" + dm.heightPixels
-                    + " Elemente=" + elements.size()
-                    + " Quelle=" + sourcePackage
-                    + " ErstesElement=" + first);
-        });
+        addOverlay(selectionView, params);
     }
 
     /**
@@ -874,29 +1049,10 @@ public class BubbleService extends Service {
             bubbleView.setVisibility(View.INVISIBLE);
         }
         float density = getResources().getDisplayMetrics().density;
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
-
-        FrameLayout container = new FrameLayout(this);
-        container.setBackgroundColor(0x66000000);
-        container.setOnClickListener(v -> closeSelection());
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundResource(R.drawable.block_background);
-        int pad = Math.round(10 * density);
-        panel.setPadding(pad, pad, pad, pad);
-        // Klicks auf die Tafel duerfen nicht zum Container durchfallen.
-        panel.setClickable(true);
-
-        TextView title = new TextView(this);
-        title.setText(collect
-                ? R.string.selection_hint_collect : R.string.selection_list_title);
-        title.setTextSize(15);
-        title.getPaint().setFakeBoldText(true);
-        title.setTextColor(getColor(R.color.ink));
-        panel.addView(title);
-
         List<String> texts = new ArrayList<>();
         for (ScreenReader.TextElement element : elements) {
             texts.add(element.text);
@@ -943,27 +1099,10 @@ public class BubbleService extends Service {
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         }
 
-        Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
-        panel.addView(cancel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(48 * density)));
-
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                Math.round(screenWidth * 0.9f),
-                Math.round(screenHeight * 0.7f), Gravity.CENTER);
-        container.addView(panel, panelParams);
-
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
-
-        selectionView = container;
-        windowManager.addView(selectionView, params);
+        panel.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round(screenHeight * 0.4f)));
+        showPanel(panel, getString(collect ? R.string.collect_title
+                : R.string.selection_list_title), false);
     }
 
     /**
@@ -977,7 +1116,390 @@ public class BubbleService extends Service {
      * hinaus) und landen dann mit dem erweiterten Text dort.
      */
     private void onElementPicked(ScreenReader.TextElement element) {
-        showScopePanel(element);
+        if (chatMode) {
+            showChatWindow(element.text);
+        } else {
+            showScopePanel(element);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Chat übersetzen (seit v2.0)
+    // ------------------------------------------------------------------
+
+    private String chatLanguage(String mine) {
+        String saved = getSharedPreferences(ScreenReader.PREFS_NAME, MODE_PRIVATE)
+                .getString(PREF_CHAT_LANGUAGE, "es");
+        return saved.equals(mine) ? nextChatLanguage(saved, mine) : saved;
+    }
+
+    private static String nextChatLanguage(String current, String mine) {
+        int index = java.util.Arrays.asList(CHAT_LANGUAGES).indexOf(current);
+        String next;
+        do {
+            index = (index + 1) % CHAT_LANGUAGES.length;
+            next = CHAT_LANGUAGES[index];
+        } while (next.equals(mine));
+        return next;
+    }
+
+    private static String languageName(String code, String displayLanguage) {
+        return new java.util.Locale(code).getDisplayLanguage(
+                new java.util.Locale(displayLanguage));
+    }
+
+    /**
+     * Das Übersetzungsfenster: oben die Nachricht des Gegenübers in der
+     * eigenen Sprache, darunter das Feld für die eigene Antwort. Die
+     * Antwort wird übersetzt gezeigt und erst auf „Einfügen" in das
+     * Nachrichtenfeld der App darunter gesetzt. Abgeschickt wird nie —
+     * das tut der Nutzer selbst.
+     *
+     * @param message Nachricht des Gegenübers oder null (nur schreiben)
+     */
+    private void showChatWindow(String message) {
+        removeSelectionView();
+        Context ui = LocaleSupport.wrap(this);
+        if (!ChatTranslator.isInstalled(this)) {
+            showChatSetup(ui);
+            return;
+        }
+        String mine = LocaleSupport.effectiveLanguage(this);
+        String theirs = chatLanguage(mine);
+        float density = getResources().getDisplayMetrics().density;
+        int gap = Math.round(4 * density);
+        int buttonHeight = Math.round(46 * density);
+
+        LinearLayout panel = chatPanel();
+        Button language = makeMenuButton(0, v -> {
+            getSharedPreferences(ScreenReader.PREFS_NAME, MODE_PRIVATE).edit()
+                    .putString(PREF_CHAT_LANGUAGE, nextChatLanguage(theirs, mine))
+                    .apply();
+            showChatWindow(message);
+        });
+        language.setText(ui.getString(R.string.chat_language,
+                languageName(theirs, mine)));
+        panel.addView(language, menuButtonParams(buttonHeight, gap));
+
+        TextView incoming = null;
+        if (message != null) {
+            incoming = chatText(density);
+            incoming.setText(R.string.chat_working);
+            panel.addView(incoming, chatTextParams(gap));
+        }
+
+        EditText answer = new EditText(this);
+        answer.setHint(ui.getString(R.string.chat_answer_hint,
+                languageName(mine, mine)));
+        answer.setText(chatDraft);
+        answer.setSelection(answer.length());
+        answer.setTextSize(16);
+        answer.setTextColor(getColor(R.color.ink));
+        answer.setHintTextColor(getColor(R.color.ink_soft));
+        answer.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        answer.setMaxLines(4);
+        panel.addView(answer, chatTextParams(gap));
+
+        TextView outgoing = chatText(density);
+        outgoing.setVisibility(View.GONE);
+        panel.addView(outgoing, chatTextParams(gap));
+
+        // Fertige Übersetzung; null, solange sie nicht zur Antwort passt.
+        String[] ready = {null};
+        Button insert = makeMenuButton(R.string.chat_insert, v -> {
+            if (ready[0] != null) {
+                insertChatAnswer(ui, ready[0]);
+            }
+        });
+        insert.setEnabled(false);
+        Button translate = makeMenuButton(0, null);
+        translate.setText(ui.getString(R.string.chat_translate_to,
+                languageName(theirs, mine)));
+        translate.setOnClickListener(v -> {
+            String source = answer.getText().toString().trim();
+            if (source.isEmpty()) {
+                return;
+            }
+            translate.setEnabled(false);
+            outgoing.setVisibility(View.VISIBLE);
+            outgoing.setText(R.string.chat_working);
+            ChatTranslator.translate(this, source, mine, theirs,
+                    new ChatTranslator.Callback() {
+                        @Override
+                        public void onTranslated(String text) {
+                            translate.setEnabled(true);
+                            if (!source.equals(answer.getText().toString().trim())) {
+                                // Inzwischen weitergeschrieben: veraltet.
+                                outgoing.setVisibility(View.GONE);
+                                return;
+                            }
+                            outgoing.setText(text);
+                            ready[0] = text;
+                            insert.setEnabled(true);
+                        }
+
+                        @Override
+                        public void onFailed(String detail) {
+                            translate.setEnabled(true);
+                            outgoing.setText(chatError(ui, detail));
+                        }
+                    });
+        });
+        answer.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                chatDraft = s.toString();
+                ready[0] = null;
+                insert.setEnabled(false);
+                if (translate.isEnabled()) {
+                    outgoing.setVisibility(View.GONE);
+                }
+            }
+        });
+        panel.addView(buttonRow(translate, insert, gap),
+                menuButtonParams(buttonHeight, 0));
+        showPanel(panel, getString(R.string.menu_chat), true);
+
+        if (incoming != null) {
+            TextView target = incoming;
+            ChatTranslator.translate(this, message, theirs, mine,
+                    new ChatTranslator.Callback() {
+                        @Override
+                        public void onTranslated(String text) {
+                            target.setText(text);
+                        }
+
+                        @Override
+                        public void onFailed(String detail) {
+                            target.setText(chatError(ui, detail));
+                        }
+                    });
+        }
+    }
+
+    /** Einmalige Einrichtung: Die freie Übersetzer-App fehlt noch. */
+    private void showChatSetup(Context ui) {
+        float density = getResources().getDisplayMetrics().density;
+        int buttonHeight = Math.round(46 * density);
+        LinearLayout panel = chatPanel();
+        TextView text = chatText(density);
+        text.setText(ui.getString(R.string.chat_setup));
+        panel.addView(text, chatTextParams(Math.round(8 * density)));
+        panel.addView(makeMenuButton(R.string.chat_setup_open, v -> {
+            closeSelection();
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                        "https://f-droid.org/packages/" + ChatTranslator.APP_PACKAGE + "/"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException e) {
+                toastLong(ui.getString(R.string.translate_no_app));
+            }
+        }), menuButtonParams(buttonHeight, Math.round(4 * density)));
+        showPanel(panel, getString(R.string.menu_chat), true);
+    }
+
+    private static String chatError(Context ui, String detail) {
+        return ui.getString(R.string.chat_failed)
+                + (detail != null ? "\n(" + detail + ")" : "");
+    }
+
+    private LinearLayout chatPanel() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        return panel;
+    }
+
+    private TextView chatText(float density) {
+        int pad = Math.round(8 * density);
+        TextView view = new TextView(this);
+        view.setTextSize(16);
+        view.setTextColor(getColor(R.color.ink));
+        view.setBackgroundColor(getColor(R.color.paper_cream));
+        view.setPadding(pad, pad, pad, pad);
+        view.setMaxHeight(Math.round(
+                getResources().getDisplayMetrics().heightPixels * 0.18f));
+        view.setMovementMethod(
+                android.text.method.ScrollingMovementMethod.getInstance());
+        return view;
+    }
+
+    private static LinearLayout.LayoutParams chatTextParams(int gap) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = gap;
+        return params;
+    }
+
+    /**
+     * Kleines Fenster (seit v2.0) für alle Tafeln: nur so gross wie sein
+     * Inhalt, an der Titelzeile verschiebbar, mit ✕ oder der Zurück-Taste
+     * zu schliessen. Alles daneben bleibt bedienbar — vorher lag über
+     * dem ganzen Bildschirm eine dunkle Fläche, die alles blockierte.
+     *
+     * @param typing true: Fenster mit Texteingabe, bleibt stehen;
+     *               false: schliesst bei einem Tipp daneben
+     */
+    private void showPanel(View content, String title, boolean typing) {
+        selecting = true;
+        if (bubbleView != null) {
+            bubbleView.setVisibility(View.INVISIBLE);
+        }
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int pad = Math.round(8 * dm.density);
+        int headerHeight = Math.round(40 * dm.density);
+        int width = Math.min(Math.round(dm.widthPixels * 0.92f),
+                Math.round(420 * dm.density));
+
+        LinearLayout frame = new LinearLayout(this) {
+            @Override
+            public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+                if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
+                    if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        closeSelection();
+                    }
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+        };
+        frame.setOrientation(LinearLayout.VERTICAL);
+        frame.setBackgroundResource(R.drawable.block_background);
+        frame.setPadding(pad, 0, pad, pad);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = new TextView(this);
+        label.setText("⠿  " + title);
+        label.setTextSize(15);
+        label.setSingleLine(true);
+        label.getPaint().setFakeBoldText(true);
+        label.setTextColor(getColor(R.color.ink));
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(label, new LinearLayout.LayoutParams(0, headerHeight, 1f));
+        TextView close = new TextView(this);
+        close.setText("✕");
+        close.setTextSize(20);
+        close.setGravity(Gravity.CENTER);
+        close.setTextColor(getColor(R.color.ink));
+        close.setContentDescription(getString(R.string.fine_close));
+        close.setOnClickListener(v -> closeSelection());
+        header.addView(close, new LinearLayout.LayoutParams(
+                Math.round(48 * dm.density), headerHeight));
+        frame.addView(header);
+        android.widget.ScrollView scroll = null;
+        if (typing) {
+            scroll = new android.widget.ScrollView(this);
+            scroll.addView(content);
+        }
+        frame.addView(scroll != null ? scroll : content);
+
+        int flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | (typing ? WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                flags, PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        // Oben beginnen, damit unten Platz für die Tastatur bleibt.
+        int top = statusBarHeightPx();
+        params.x = panelX < 0 ? (dm.widthPixels - width) / 2
+                : Math.max(0, Math.min(panelX, dm.widthPixels - width));
+        params.y = panelY < 0 ? top + pad
+                : Math.max(top, Math.min(panelY, dm.heightPixels / 2));
+        if (!typing) {
+            frame.setOnTouchListener((v, event) -> {
+                if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
+                    closeSelection();
+                    return true;
+                }
+                return false;
+            });
+        }
+        float[] grab = new float[2];
+        label.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                grab[0] = event.getRawX() - params.x;
+                grab[1] = event.getRawY() - params.y;
+            } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                params.x = Math.max(0, Math.min(Math.round(event.getRawX() - grab[0]),
+                        dm.widthPixels - width));
+                params.y = Math.max(top, Math.min(Math.round(event.getRawY() - grab[1]),
+                        dm.heightPixels - headerHeight * 2));
+                panelX = params.x;
+                panelY = params.y;
+                try {
+                    windowManager.updateViewLayout(frame, params);
+                } catch (RuntimeException ignored) {
+                    // Fenster wurde gerade geschlossen.
+                }
+            }
+            return true;
+        });
+        selectionView = frame;
+        addOverlay(frame, params);
+    }
+
+    /** Zwei Knöpfe nebeneinander, gleich breit. */
+    private LinearLayout buttonRow(Button left, Button right, int gap) {
+        LinearLayout row = new LinearLayout(this);
+        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        first.rightMargin = gap;
+        row.addView(left, first);
+        row.addView(right, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        for (Button button : new Button[]{left, right}) {
+            button.setTextSize(13);
+            button.setMaxLines(2);
+            button.setPadding(gap, 0, gap, 0);
+        }
+        return row;
+    }
+
+    /**
+     * Übersetzte Antwort in das Nachrichtenfeld der App darunter setzen.
+     * Sie liegt zusätzlich in der Zwischenablage; klappt das Einsetzen
+     * nicht, kann der Nutzer sie dort von Hand einfügen.
+     */
+    private void insertChatAnswer(Context ui, String text) {
+        String target = sessionSourcePackage;
+        closeSelection();
+        if (destroyed) {
+            return;
+        }
+        executor.execute(() -> {
+            boolean inserted = false;
+            try {
+                copyToClipboard(ui, text);
+                // Der App darunter Zeit geben, wieder den Fokus zu bekommen.
+                sleepQuiet(400);
+                if (target != null
+                        && target.equals(ScreenReader.getForegroundPackage(this))) {
+                    inserted = ScreenReader.insertText(this, target, text);
+                }
+            } catch (Throwable t) {
+                DiagLog.log(this, "Einfügen gescheitert: " + t);
+            }
+            if (inserted) {
+                mainHandler.post(() -> chatDraft = "");
+            }
+            toastLong(ui.getString(inserted
+                    ? R.string.chat_inserted : R.string.chat_insert_manual));
+        });
     }
 
     /**
@@ -988,36 +1510,17 @@ public class BubbleService extends Service {
      */
     private void showScopePanel(ScreenReader.TextElement element) {
         removeSelectionView();
-        Context ui = LocaleSupport.wrap(this);
         float density = getResources().getDisplayMetrics().density;
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int pad = Math.round(12 * density);
         int gap = Math.round(6 * density);
         int buttonHeight = Math.round(48 * density);
 
-        FrameLayout container = new FrameLayout(this);
-        container.setBackgroundColor(0x66000000);
-        container.setOnClickListener(v -> closeSelection());
-
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundResource(R.drawable.block_background);
-        panel.setPadding(pad, pad, pad, pad);
-        panel.setClickable(true);
-
-        TextView title = new TextView(this);
-        title.setText(R.string.scope_title);
-        title.setTextSize(15);
-        title.getPaint().setFakeBoldText(true);
-        title.setTextColor(getColor(R.color.ink));
-        panel.addView(title);
-
         List<ScreenReader.TextElement> session = sessionElements;
         int index = session != null ? session.indexOf(element) : -1;
 
         Button onlyThis = makeMenuButton(R.string.scope_this_only,
                 v -> showFineSelection(element.text));
-        panel.addView(onlyThis, menuButtonParams(buttonHeight, gap));
 
         Button pm5 = makeMenuButton(R.string.scope_pm5, v -> {
             if (session == null || index < 0) {
@@ -1035,35 +1538,15 @@ public class BubbleService extends Service {
             }
             showFineSelection(sb.toString());
         });
-        panel.addView(pm5, menuButtonParams(buttonHeight, gap));
+        panel.addView(buttonRow(onlyThis, pm5, gap), menuButtonParams(buttonHeight, 0));
 
         Button toEnd = makeMenuButton(R.string.scope_to_end,
                 v -> runStitch(false, session, Math.max(index, 0)));
-        panel.addView(toEnd, menuButtonParams(buttonHeight, gap));
 
         Button all = makeMenuButton(R.string.scope_all,
                 v -> runStitch(true, session, 0));
-        panel.addView(all, menuButtonParams(buttonHeight, gap));
-
-        Button cancel = makeMenuButton(R.string.menu_cancel, v -> closeSelection());
-        panel.addView(cancel, menuButtonParams(buttonHeight, 0));
-
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                Math.round(screenWidth * 0.92f),
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        container.addView(panel, panelParams);
-
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
-
-        selectionView = container;
-        windowManager.addView(selectionView, params);
+        panel.addView(buttonRow(toEnd, all, gap), menuButtonParams(buttonHeight, 0));
+        showPanel(panel, getString(R.string.scope_title), false);
     }
 
     /**
@@ -1097,7 +1580,9 @@ public class BubbleService extends Service {
                 List<ScreenReader.TextElement> base = session;
                 int start = startIndex;
                 if (everything) {
-                    base = scrollToTop(ui, base);
+                    boolean[] reachedTop = {false};
+                    base = scrollToTop(ui, base, reachedTop);
+                    limitHit = !reachedTop[0] && !stitchStop;
                     start = 0;
                 }
                 List<String> collected = new ArrayList<>();
@@ -1110,12 +1595,14 @@ public class BubbleService extends Service {
                 List<ScreenReader.TextElement> prevPage = base;
                 updateStitchProgress(collected.size());
                 int emptySteps = 0;
+                boolean finished = false;
                 for (int step = 0; step < MAX_STITCH_STEPS && !stitchStop; step++) {
                     if (collected.size() >= MAX_STITCH_ELEMENTS) {
                         limitHit = true;
                         break;
                     }
                     if (!ScreenReader.scrollWindow(this, true)) {
+                        finished = true;
                         break;
                     }
                     sleepQuiet(STITCH_SETTLE_MS);
@@ -1140,7 +1627,8 @@ public class BubbleService extends Service {
                         }
                     }
                     prevPage = page;
-                    int appended = mergeAppend(collected, pageTexts);
+                    int appended = TextLogic.mergeAppend(
+                            collected, pageTexts, MAX_STITCH_ELEMENTS);
                     DiagLog.log(this, "Stich: Schritt " + step
                             + " Seite=" + page.size() + " Kandidaten="
                             + pageTexts.size() + " neu=" + appended
@@ -1148,6 +1636,7 @@ public class BubbleService extends Service {
                     updateStitchProgress(collected.size());
                     if (appended == 0) {
                         if (++emptySteps >= 2) {
+                            finished = true;
                             break;
                         }
                     } else {
@@ -1155,11 +1644,16 @@ public class BubbleService extends Service {
                     }
                 }
                 String joined = String.join("\n", collected);
-                boolean hitLimit = limitHit;
+                // Ende nicht erreicht und nicht selbst gestoppt: sagen,
+                // dass der Text unvollständig sein kann (bis v1.14 still).
+                boolean hitLimit = limitHit || (!finished && !stitchStop);
                 mainHandler.post(() -> {
                     stitchRunning = false;
+                    if (destroyed) {
+                        return;
+                    }
                     if (hitLimit) {
-                        toast(ui.getString(R.string.toast_scope_limit));
+                        toastLong(ui.getString(R.string.toast_scope_limit));
                     }
                     if (!joined.isEmpty()) {
                         showFineSelection(joined);
@@ -1179,37 +1673,55 @@ public class BubbleService extends Service {
     }
 
     /**
-     * Für „Alles": so lange zurückscrollen, bis sich der erste Text
-     * einer frischen Lesung nicht mehr ändert (Anfang erreicht) oder
-     * die Schrittgrenze greift. Liefert die letzte Lesung als Basis.
+     * Für „Alles": so lange zurückscrollen, bis sich die ganze Seite
+     * nicht mehr ändert (Anfang erreicht) oder die Schrittgrenze greift.
+     * Bis v1.14 zählte nur der erste Text der Seite — meist die feste
+     * Titelzeile, wodurch „Alles" schon nach einem Schritt mitten im
+     * Text begann. Liefert die letzte Lesung als Basis.
      */
     private List<ScreenReader.TextElement> scrollToTop(
-            Context ui, List<ScreenReader.TextElement> fallback) {
+            Context ui, List<ScreenReader.TextElement> fallback,
+            boolean[] reachedTop) {
         List<ScreenReader.TextElement> current = fallback;
-        String lastFirstText = null;
+        List<ScreenReader.TextElement> previous = null;
         for (int step = 0; step < MAX_STITCH_STEPS && !stitchStop; step++) {
             List<ScreenReader.TextElement> page = readCurrentElements(ui);
             if (page == null || page.isEmpty()) {
-                break;
+                return current;
             }
             current = page;
-            String firstText = page.get(0).text;
-            if (firstText.equals(lastFirstText)) {
-                break;
+            if (samePage(page, previous)) {
+                reachedTop[0] = true;
+                return current;
             }
-            lastFirstText = firstText;
+            previous = page;
             if (!ScreenReader.scrollWindow(this, false)) {
-                break;
+                reachedTop[0] = true;
+                return current;
             }
             sleepQuiet(STITCH_SETTLE_MS);
         }
         // Nach dem letzten Rückwärtsschritt noch einmal frisch lesen,
         // damit die Basis zum sichtbaren Stand passt.
         List<ScreenReader.TextElement> page = readCurrentElements(ui);
-        if (page != null && !page.isEmpty()) {
-            current = page;
+        return page != null && !page.isEmpty() ? page : current;
+    }
+
+    /** Gleiche Texte an gleichen Stellen? Dann hat das Scrollen nichts bewegt. */
+    private static boolean samePage(List<ScreenReader.TextElement> page,
+                                    List<ScreenReader.TextElement> previous) {
+        if (previous == null || page.size() != previous.size()) {
+            return false;
         }
-        return current;
+        for (int i = 0; i < page.size(); i++) {
+            ScreenReader.TextElement a = page.get(i);
+            ScreenReader.TextElement b = previous.get(i);
+            if (!a.text.equals(b.text)
+                    || !java.util.Objects.equals(a.bounds, b.bounds)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Elemente des aktuellen Vordergrund-Fensters frisch lesen (Stich). */
@@ -1217,6 +1729,13 @@ public class BubbleService extends Service {
         try {
             String target = resolveTarget();
             if (target == null) {
+                return null;
+            }
+            if (!sessionFixedTarget && sessionSourcePackage != null
+                    && !sessionSourcePackage.equals(target)) {
+                // Andere App im Vordergrund: nichts Fremdes anhängen.
+                DiagLog.log(this, "Stich beendet: Fensterwechsel "
+                        + sessionSourcePackage + " -> " + target);
                 return null;
             }
             ScreenReader.ElementsResult result =
@@ -1242,17 +1761,6 @@ public class BubbleService extends Service {
             }
         }
         return false;
-    }
-
-    /**
-     * Seiten-Texte überlappungsbereinigt anhängen: Die grösste
-     * Übereinstimmung zwischen dem Ende der Sammlung und dem Anfang
-     * der Seite wird nur einmal geführt. Liefert die Zahl der neu
-     * übernommenen Texte.
-     */
-    private static int mergeAppend(List<String> collected, List<String> page) {
-        // Seit v1.15 in TextLogic (dort mit Unit-Tests abgesichert).
-        return TextLogic.mergeAppend(collected, page, MAX_STITCH_ELEMENTS);
     }
 
     /** Kleine Fortschritts-Tafel während des Scroll-Stichs (mit Stopp). */
@@ -1293,7 +1801,7 @@ public class BubbleService extends Service {
         params.y = statusBarHeightPx() + Math.round(64 * density);
 
         selectionView = panel;
-        windowManager.addView(selectionView, params);
+        addOverlay(selectionView, params);
     }
 
     private void updateStitchProgress(int count) {
@@ -1383,40 +1891,12 @@ public class BubbleService extends Service {
         final String text = fullText == null ? "" : fullText;
         Context ui = LocaleSupport.wrap(this);
         float density = getResources().getDisplayMetrics().density;
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int screenHeight = getResources().getDisplayMetrics().heightPixels;
-        int pad = Math.round(12 * density);
         int gap = Math.round(4 * density);
         int buttonHeight = Math.round(48 * density);
 
-        FrameLayout container = new FrameLayout(this);
-        container.setBackgroundColor(0x66000000);
-        container.setOnClickListener(v -> closeSelection());
-
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundResource(R.drawable.block_background);
-        panel.setPadding(pad, pad, pad, pad);
-        // Klicks auf die Tafel duerfen nicht zum Container durchfallen.
-        panel.setClickable(true);
-
-        TextView title = new TextView(this);
-        title.setText(R.string.fine_title);
-        title.setTextSize(15);
-        title.getPaint().setFakeBoldText(true);
-        title.setTextColor(getColor(R.color.ink));
-        panel.addView(title);
-
-        TextView hint = new TextView(this);
-        hint.setText(R.string.fine_hint);
-        hint.setTextSize(13);
-        hint.setTextColor(getColor(R.color.ink_soft));
-        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintParams.bottomMargin = gap * 2;
-        panel.addView(hint, hintParams);
-
         SelectionEditText edit = new SelectionEditText(this);
         edit.setText(text);
         edit.setTextIsSelectable(true);
@@ -1429,17 +1909,21 @@ public class BubbleService extends Service {
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         edit.setGravity(Gravity.TOP | Gravity.START);
         edit.setHorizontallyScrolling(false);
+        edit.setMaxHeight(Math.round(screenHeight * 0.25f));
         LinearLayout.LayoutParams editParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.round(screenHeight * 0.36f));
+                ViewGroup.LayoutParams.WRAP_CONTENT);
         editParams.bottomMargin = gap * 2;
         panel.addView(edit, editParams);
 
         Button copySelection = makeMenuButton(R.string.fine_copy_selection, v -> {
             int start = Math.min(edit.getSelectionStart(), edit.getSelectionEnd());
             int end = Math.max(edit.getSelectionStart(), edit.getSelectionEnd());
-            if (end > start && end <= text.length()) {
-                copyPickedText(ui, edit, text.substring(start, end));
+            // Aus dem Feld selbst nehmen: Es ist bearbeitbar, der
+            // ursprüngliche Text passt dann nicht mehr zur Markierung.
+            String current = edit.getText().toString();
+            if (start >= 0 && end > start && end <= current.length()) {
+                copyPickedText(ui, edit, current.substring(start, end));
             }
         });
         // Ohne Markierung deaktiviert — aktiviert sich, sobald eine
@@ -1447,76 +1931,35 @@ public class BubbleService extends Service {
         copySelection.setEnabled(false);
         edit.setSelectionListener((start, end) ->
                 copySelection.setEnabled(end > start));
-        panel.addView(copySelection, menuButtonParams(buttonHeight, gap));
 
         Button copyAll = makeMenuButton(R.string.menu_copy_all, v -> {
-            copyPickedText(ui, edit, text);
+            copyPickedText(ui, edit, edit.getText().toString());
         });
-        panel.addView(copyAll, menuButtonParams(buttonHeight, gap));
+        panel.addView(buttonRow(copySelection, copyAll, gap),
+                menuButtonParams(buttonHeight, 0));
 
-        // Übersetzung auf dem Bildschirm (seit v1.14): übersetzt den
-        // Tafel-Text per ML Kit in die App-Sprache und zeigt das
-        // Ergebnis unter dem Original — ohne die Tafel zu verlassen.
-        TextView translationResult = new TextView(this);
-        translationResult.setTextSize(14);
-        translationResult.setTextColor(getColor(R.color.ink));
-        translationResult.setBackgroundColor(getColor(R.color.paper_cream));
-        int resultPad = Math.round(8 * density);
-        translationResult.setPadding(resultPad, resultPad, resultPad, resultPad);
-        translationResult.setMaxHeight(Math.round(screenHeight * 0.2f));
-        translationResult.setMovementMethod(
-                android.text.method.ScrollingMovementMethod.getInstance());
-        translationResult.setVisibility(View.GONE);
-        LinearLayout.LayoutParams resultParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        resultParams.bottomMargin = gap * 2;
-        panel.addView(translationResult, resultParams);
-
+        // Übersetzen: markierten Teil (sonst alles) an die Übersetzungs-
+        // App des Nutzers geben. Die Tafel schliesst vorher, sonst läge
+        // sie über der anderen App.
         Button translate = makeMenuButton(R.string.translate_btn, v -> {
-            Button button = (Button) v;
-            button.setEnabled(false);
-            translationResult.setVisibility(View.VISIBLE);
-            translationResult.setText(R.string.translate_working);
-            String targetLanguage = LocaleSupport.effectiveLanguage(this);
-            Translator.get().translate(ui, text, targetLanguage,
-                    new Translator.Callback() {
-                        @Override
-                        public void onSuccess(String detectedSource,
-                                              String translatedText) {
-                            translationResult.setText(translatedText);
-                            button.setEnabled(true);
-                        }
-
-                        @Override
-                        public void onError(String message) {
-                            translationResult.setText(message);
-                            button.setEnabled(true);
-                        }
-                    });
+            String current = edit.getText().toString();
+            int start = Math.max(0, Math.min(
+                    edit.getSelectionStart(), edit.getSelectionEnd()));
+            int end = Math.max(edit.getSelectionStart(), edit.getSelectionEnd());
+            String chosen = end > start ? current.substring(start, end) : current;
+            if (ChatTranslator.isInstalled(this)) {
+                showChatWindow(chosen);
+                return;
+            }
+            closeSelection();
+            try {
+                TranslateHandoff.open(this, ui, chosen);
+            } catch (RuntimeException e) {
+                toastLong(ui.getString(R.string.translate_no_app));
+            }
         });
-        panel.addView(translate, menuButtonParams(buttonHeight, gap));
-
-        Button close = makeMenuButton(R.string.fine_close, v -> closeSelection());
-        panel.addView(close, menuButtonParams(buttonHeight, 0));
-
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                Math.round(screenWidth * 0.92f),
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        container.addView(panel, panelParams);
-
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                // Bewusst FOKUSSIERBAR (kein FLAG_NOT_FOCUSABLE):
-                // Nur so zeigt das Textfeld Auswahlgriffe.
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
-
-        selectionView = container;
-        windowManager.addView(selectionView, params);
+        panel.addView(translate, menuButtonParams(buttonHeight, 0));
+        showPanel(panel, getString(R.string.fine_title), true);
     }
 
     /**
@@ -1561,7 +2004,7 @@ public class BubbleService extends Service {
         // 1) Auswahlzustand beenden, bevor irgendetwas anderes läuft.
         try {
             int caret = Math.max(edit.getSelectionStart(), edit.getSelectionEnd());
-            caret = Math.max(0, Math.min(caret, picked.length()));
+            caret = Math.max(0, Math.min(caret, edit.length()));
             edit.setSelection(caret);
             edit.clearFocus();
         } catch (Throwable ignored) {

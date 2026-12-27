@@ -151,21 +151,24 @@ public class TextLogicTest {
         assertTrue(h.isEmpty());
     }
 
-    // ---------------- Versionen ----------------
+    // ---------------- Vordergrund-Fenster ----------------
 
     @Test
-    public void version_numerischNichtAlphabetisch() {
-        assertTrue(TextLogic.compareVersions("1.10", "1.9") > 0);
-        assertTrue(TextLogic.compareVersions("v1.15", "1.14.1") > 0);
-        assertTrue(TextLogic.compareVersions("1.14.1", "1.14") > 0);
-        assertEquals(0, TextLogic.compareVersions("v1.14", "1.14.0"));
-        assertTrue(TextLogic.compareVersions("1.14", "1.14.1") < 0);
+    public void focusPackageIsFoundAlsoInWorkProfile() {
+        assertEquals("com.example.app", TextLogic.focusPackage(
+                "  mCurrentFocus=Window{1a2b u0 com.example.app/com.example.app.Main}",
+                "mCurrentFocus"));
+        assertEquals("com.example.app", TextLogic.focusPackage(
+                "  mCurrentFocus=Window{1a2b u10 com.example.app/.Main}", "mCurrentFocus"));
     }
 
     @Test
-    public void version_normalisieren() {
-        assertEquals("1.9", TextLogic.normalizeVersion(" v1.9 "));
-        assertEquals("", TextLogic.normalizeVersion(null));
+    public void missingFocusFallsThroughToNextLine() {
+        assertEquals("org.demo.x", TextLogic.focusPackage(
+                "  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{9 u0 org.demo.x/.A t1}",
+                "mCurrentFocus", "mFocusedApp"));
+        org.junit.Assert.assertNull(TextLogic.focusPackage("mCurrentFocus=null", "mCurrentFocus"));
+        org.junit.Assert.assertNull(TextLogic.focusPackage(null, "mCurrentFocus"));
     }
 
     // ---------------- Wächter ----------------

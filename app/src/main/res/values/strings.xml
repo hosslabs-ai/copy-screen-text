@@ -4,7 +4,7 @@
          German lives in values-de/strings.xml. -->
 
     <string name="cst_title">CST — Copy Screen Text</string>
-    <string name="author_byline">Author: Hoss Labs</string>
+    <string name="author_byline">An idea by Hoss Labs</string>
     <string name="logo_description">Hoss Labs logo</string>
     <string name="a11y_service_description">Only when the user asks, reads the text of the currently active window (no images) and copies it to the clipboard. No data is collected or sent.</string>
 
@@ -38,15 +38,6 @@
     <string name="btn_adopt_focus">Adopt focus</string>
     <string name="btn_copy">Copy</string>
     <string name="btn_share">Share</string>
-
-    <!-- Update check (GitHub releases, since v1.9) -->
-    <string name="menu_check_updates">Check for updates</string>
-    <string name="update_available">New version %1$s available</string>
-    <string name="update_btn_open">Open</string>
-    <string name="toast_update_checking">Checking for updates …</string>
-    <string name="toast_update_none">No update available — Copy Screen Text is up to date.</string>
-    <string name="toast_update_not_configured">The update check is not set up yet.</string>
-    <string name="toast_update_failed">Update check failed — please check your connection.</string>
 
     <!-- Status messages (MainActivity) -->
     <string name="status_a11y_active">Status: Read mode accessibility — active.</string>
@@ -146,7 +137,6 @@
     <!-- A11yReaderService (accessibility engine) -->
     <string name="error_a11y_service_inactive">The Copy Screen Text accessibility service is not active.\nPlease switch it on in the app via “Enable accessibility service”.</string>
     <string name="error_no_active_window">No active window readable. Please tap into the window you want to read first.</string>
-    <string name="note_target_not_in_window">Target package not found in window — showing everything</string>
     <string name="error_no_text_in_window">No text found in the window. Some apps hide their content from the accessibility hierarchy.</string>
     <string name="error_a11y_read_failed">Error reading via the accessibility service: %1$s</string>
 
@@ -168,14 +158,13 @@
     <string name="menu_copy_all">Copy everything</string>
     <string name="menu_pick_piece">Pick one piece</string>
     <string name="menu_cancel">Cancel</string>
-    <string name="selection_hint">Tap the text piece you want — you can still trim it afterwards.</string>
+    <string name="selection_hint">Tap a piece of text. Swipe to exit.</string>
     <string name="selection_list_title">Choose a text piece:</string>
     <string name="toast_piece_copied">Copied: %1$s</string>
     <string name="toast_no_elements">Copy Screen Text: No selectable text found on this screen.</string>
 
     <!-- Fine selection, second stage (since v1.13) -->
-    <string name="fine_title">Refine your selection:</string>
-    <string name="fine_hint">Drag the selection handles to mark exactly the part you need — or copy the whole piece below.</string>
+    <string name="fine_title">Refine selection</string>
     <string name="fine_copy_selection">Copy selection</string>
     <string name="fine_close">Close</string>
     <plurals name="bubble_lines_copied">
@@ -184,34 +173,48 @@
     </plurals>
 
     <!-- v1.14: frame selection, collect mode, scope, history, links, translation -->
-    <string name="menu_pick_frame">Pick an area (frame)</string>
-    <string name="menu_collect_pieces">Collect several pieces</string>
-    <string name="selection_hint_collect">Tap pieces to collect them — tap a collected piece again to remove it.</string>
-    <string name="collect_copy">Copy collected (%1$d)</string>
-    <string name="frame_hint">Drag a rectangle over the part you want — then fine-tune it by its corners or move it from inside, and tap OK.</string>
+    <string name="menu_pick_frame">Draw a frame</string>
+    <string name="menu_collect_pieces">Collect several</string>
+    <string name="selection_hint_collect">Tap pieces, tap again to remove.</string>
+    <string name="collect_copy">Copy (%1$d)</string>
+    <string name="frame_hint">Draw a frame around the text, then OK.</string>
     <string name="frame_ok">OK</string>
     <string name="toast_no_text_in_frame">Copy Screen Text: No text inside the frame.</string>
-    <string name="scope_title">How much do you want to take?</string>
+    <string name="scope_title">How much to take?</string>
     <string name="scope_this_only">Just this piece</string>
     <string name="scope_pm5">±5 lines</string>
     <string name="scope_to_end">From here to the end</string>
     <string name="scope_all">Everything</string>
     <string name="scope_working">Reading on …</string>
     <string name="scope_stop">Stop</string>
-    <string name="toast_scope_limit">Copy Screen Text: Reading stopped at the safety limit.</string>
+    <string name="toast_scope_limit">Copy Screen Text: Not everything was read — the text may be incomplete.</string>
     <string name="history_title">Recently copied:</string>
     <string name="toast_recopied">Copied again.</string>
     <string name="footer_github_line">github.com/hosslabs-ai</string>
     <string name="links_line">Shizuku: shizuku.rikka.app · Porter: porter.darken.eu</string>
     <string name="translate_btn">Translate</string>
-    <string name="translate_target_label">Target language:</string>
-    <string name="translate_working">Translating … (the first time, the language pack is downloaded first)</string>
-    <string name="translate_unavailable">Translation is not available on this device — it needs the Google Play services (ML Kit) on the device.</string>
-    <string name="translate_failed">Translation failed: %1$s</string>
-    <string name="translate_same_language">The text is already in the target language (%1$s).</string>
-    <string name="translate_detected">Detected language: %1$s → %2$s</string>
     <string name="translate_no_text">Nothing to translate yet — read or pick some text first.</string>
-    <string name="translate_source_unknown">The language of this text could not be detected.</string>
     <string name="error_target_not_in_dump">The foreground window could not be read: its text was not part of the read tree, so nothing was copied. Please try again.</string>
     <string name="toast_window_changed">Copy Screen Text: The foreground window changed during the selection — nothing was copied. Please start the selection again.</string>
+    <!-- Menu and "About CST" (since v2.0) -->
+    <string name="menu_about">About CST</string>
+    <string name="menu_releases">Latest version (website)</string>
+    <string name="about_text">Version %1$s\n\nInvented by Joachim “Hoss” Ehmann · Hoss Labs\n\nHow it came about: a chat in a banking app could not be copied, and the screenshot came out black. But the text was right there. So CST takes the text straight from the window instead of from a picture.\n\nCST has no internet access. What you read stays on your device until you pass it on yourself.\n\n© 2026 Joachim Ehmann (Hoss Labs). Free software under the GNU GPL, version 3 or later: you may share and change CST. There is no warranty of any kind.\n\nSource code and license: https://github.com/hosslabs-ai/copy-screen-text</string>
+    <string name="translate_chooser_title">Translate with …</string>
+    <string name="translate_no_app">No suitable translation app found. You can copy or share the text instead.</string>
+    <!-- Translate a chat (since v2.0) -->
+    <string name="menu_chat">Translate chat</string>
+    <string name="selection_hint_chat">Tap a message. Swipe to exit.</string>
+    <string name="chat_write_only">Just write</string>
+    <string name="chat_language">They write in: %1$s (tap to change)</string>
+    <string name="chat_working">Translating …</string>
+    <string name="chat_answer_hint">Your answer in %1$s</string>
+    <string name="chat_translate_to">Translate: %1$s</string>
+    <string name="chat_insert">Insert into chat</string>
+    <string name="chat_inserted">Inserted. Please check it and send it yourself.</string>
+    <string name="chat_insert_manual">The translation is copied. Press and hold the message field and choose “Paste”.</string>
+    <string name="chat_failed">That did not work. Are both languages downloaded in the “Offline Translator” app?</string>
+    <string name="chat_setup">CST translates with the free app “Offline Translator”, which works on your device. Please install it once, open it and download both languages there, for example English and Spanish.</string>
+    <string name="chat_setup_open">View on F-Droid</string>
+    <string name="collect_title">Collect pieces</string>
 </resources>

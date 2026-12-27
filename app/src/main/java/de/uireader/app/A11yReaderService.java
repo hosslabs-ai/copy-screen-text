@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.os.Bundle;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -97,7 +98,7 @@ public class A11yReaderService extends AccessibilityService {
      * Wurzel des WIRKLICH aktiven Fensters (seit v1.14.1). Bis v1.14
      * verließ sich der Dienst allein auf {@code getRootInActiveWindow()}
      * — dessen „aktives Fenster" der Plattform kann nach schnellen
-     * App-Wechseln hinterherhinken; auf Joachims Gerät lieferte die
+     * App-Wechseln hinterherhinken; auf einem Testgerät lieferte die
      * Auswahl so den Baum eines Hintergrund-Fensters (Vivaldi),
      * während vorn der Installer zu sehen war. Deshalb jetzt die
      * Gegenprobe über die Fensterliste ({@code getWindows()}, per
@@ -235,6 +236,55 @@ public class A11yReaderService extends AccessibilityService {
         }
     }
 
+    /**
+     * Text in das Eingabefeld des aktiven Fensters setzen (seit v2.0):
+     * das fokussierte Feld, sonst das unterste. Vorhandener Text bleibt
+     * stehen. Passwortfelder sind ausgenommen, abgeschickt wird nichts.
+     */
+    static boolean insertText(String target, String text) {
+        A11yReaderService service = instance;
+        if (service == null) {
+            return false;
+        }
+        AccessibilityNodeInfo root = obtainActiveRoot(service);
+        if (root == null || !target.equals(packageOf(root))) {
+            return false;
+        }
+        AccessibilityNodeInfo best = null;
+        int bestBottom = -1;
+        Deque<AccessibilityNodeInfo> stack = new ArrayDeque<>();
+        stack.push(root);
+        int visited = 0;
+        while (!stack.isEmpty() && visited++ < MAX_NODES) {
+            AccessibilityNodeInfo node = stack.pop();
+            if (node.isEditable() && !node.isPassword() && node.isVisibleToUser()) {
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                int rank = node.isFocused() ? Integer.MAX_VALUE : bounds.bottom;
+                if (rank > bestBottom) {
+                    best = node;
+                    bestBottom = rank;
+                }
+            }
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    stack.push(child);
+                }
+            }
+        }
+        if (best == null) {
+            return false;
+        }
+        CharSequence old = best.isShowingHintText() ? null : best.getText();
+        String before = old == null ? "" : old.toString().trim();
+        Bundle arguments = new Bundle();
+        arguments.putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                before.isEmpty() ? text : before + " " + text);
+        return best.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments);
+    }
+
     /** Paket des aktiven Fensters, oder null, wenn keines lesbar ist. */
     public static String getActivePackage() {
         A11yReaderService service = instance;
@@ -260,9 +310,8 @@ public class A11yReaderService extends AccessibilityService {
     /**
      * Liest den Baum des aktiven Fensters und extrahiert die Textwerte
      * in Dokumentreihenfolge. Ist target gesetzt, werden nur Knoten
-     * dieses Pakets übernommen; gibt es davon keine, fallen wir auf alle
-     * Knoten zurück (mit Hinweis im Erfolgsvermerk) — wie im
-     * Shizuku-Modus.
+     * dieses Pakets übernommen. Liegt ein anderes Fenster vorn, ist das
+     * seit v2.0 ein Fehler — wie im Shizuku-Modus.
      */
     public static ScreenReader.ReadResult readWindowText(Context context, String target) {
         A11yReaderService service = instance;
@@ -275,7 +324,7 @@ public class A11yReaderService extends AccessibilityService {
             root = obtainActiveRoot(service);
             if (root == null) {
                 return ScreenReader.ReadResult.failure(
-                        service.getString(R.string.error_no_active_window));
+                        context.getString(R.string.error_no_active_window));
             }
             String rootPackage = root.getPackageName() != null
                     ? root.getPackageName().toString() : null;
@@ -283,23 +332,24 @@ public class A11yReaderService extends AccessibilityService {
             if (target != null && !extraction.targetTexts.isEmpty()) {
                 return ScreenReader.ReadResult.success(
                         String.join("\n", extraction.targetTexts),
-                        service.getString(R.string.note_read_from, target));
+                        context.getString(R.string.note_read_from, target));
             }
             if (!extraction.allTexts.isEmpty()) {
                 if (target == null || target.equals(rootPackage)) {
                     return ScreenReader.ReadResult.success(
                             String.join("\n", extraction.allTexts),
-                            service.getString(R.string.note_read_from,
+                            context.getString(R.string.note_read_from,
                                     rootPackage != null ? rootPackage : "?"));
                 }
-                return ScreenReader.ReadResult.success(
-                        String.join("\n", extraction.allTexts),
-                        service.getString(R.string.note_target_not_in_window));
+                // Falsches Fenster: nichts kopieren statt fremden Text
+                // (gleiche Regel wie im Shizuku-Modus seit v1.14.1).
+                return ScreenReader.ReadResult.failure(
+                        context.getString(R.string.error_target_not_in_dump));
             }
             return ScreenReader.ReadResult.failure(
-                    service.getString(R.string.error_no_text_in_window));
+                    context.getString(R.string.error_no_text_in_window));
         } catch (Throwable t) {
-            return ScreenReader.ReadResult.failure(service.getString(
+            return ScreenReader.ReadResult.failure(context.getString(
                     R.string.error_a11y_read_failed, t.getMessage()));
         } finally {
             if (root != null) {
@@ -331,7 +381,7 @@ public class A11yReaderService extends AccessibilityService {
             root = obtainActiveRoot(service);
             if (root == null) {
                 return ScreenReader.ElementsResult.failure(
-                        service.getString(R.string.error_no_active_window));
+                        context.getString(R.string.error_no_active_window));
             }
             Rect rootRect = new Rect();
             root.getBoundsInScreen(rootRect);
@@ -343,14 +393,19 @@ public class A11yReaderService extends AccessibilityService {
                 return ScreenReader.ElementsResult.success(
                         extraction.targetElements, rootBounds, rootPackage);
             }
+            if (!extraction.allElements.isEmpty()
+                    && target != null && !target.equals(rootPackage)) {
+                return ScreenReader.ElementsResult.failure(
+                        context.getString(R.string.error_target_not_in_dump));
+            }
             if (!extraction.allElements.isEmpty()) {
                 return ScreenReader.ElementsResult.success(
                         extraction.allElements, rootBounds, rootPackage);
             }
             return ScreenReader.ElementsResult.failure(
-                    service.getString(R.string.error_no_text_in_window));
+                    context.getString(R.string.error_no_text_in_window));
         } catch (Throwable t) {
-            return ScreenReader.ElementsResult.failure(service.getString(
+            return ScreenReader.ElementsResult.failure(context.getString(
                     R.string.error_a11y_read_failed, t.getMessage()));
         } finally {
             if (root != null) {
@@ -514,9 +569,7 @@ public class A11yReaderService extends AccessibilityService {
 
     /** Text des Knotens; ersatzweise die Inhaltsbeschreibung, wenn der Text leer ist. */
     private static String nodeText(AccessibilityNodeInfo node) {
-        // Seit v1.15: Passwortfelder nie übernehmen — auch nicht als
-        // Punkte-Platzhalter (kein Nutzen, und manche Apps liefern
-        // dort sonst Klartext).
+        // Passwortfelder nie übernehmen (seit v1.15), auch nicht als Punkte.
         if (node.isPassword()) {
             return null;
         }

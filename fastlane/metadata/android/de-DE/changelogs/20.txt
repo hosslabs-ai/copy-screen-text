@@ -1,0 +1,7 @@
+• Kein Internetzugriff mehr, keine Google-Bausteine
+• „Alles“ liest jetzt wirklich vom Anfang und meldet, wenn etwas fehlt
+• Kein Text mehr aus dem falschen Fenster
+• Symbol kommt mit Auf-/Zuklappen und Drehen zurecht
+• Rahmen auch um einzelne Zeilen
+• Neu: Chats übersetzen und die Antwort gleich einfügen
+• Viele weitere Fehler behoben

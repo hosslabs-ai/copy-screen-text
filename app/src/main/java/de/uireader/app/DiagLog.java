@@ -43,6 +43,13 @@ public final class DiagLog {
         listener = newListener;
     }
 
+    /** Nur den eigenen Listener abmelden (nicht den einer neuen Ansicht). */
+    public static void clearListener(Listener oldListener) {
+        if (listener == oldListener) {
+            listener = null;
+        }
+    }
+
     /** Aktueller Protokolltext (ggf. leer). */
     public static synchronized String getText(Context context) {
         ensureLoaded(context);

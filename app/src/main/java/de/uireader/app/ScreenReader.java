@@ -42,6 +42,7 @@ public final class ScreenReader {
     public static final String PREF_USE_FIXED_TARGET = "use_fixed_target";
     /** Letztes Leseergebnis; die Activity zeigt es beim Öffnen im Textfeld. */
     public static final String PREF_LAST_RESULT = "last_result";
+    public static final String PREF_LAST_RESULT_TS = "last_result_ts";
     /** Gewählter Lese-Modus: MODE_SHIZUKU oder MODE_A11Y. */
     public static final String PREF_READ_MODE = "read_mode";
     /** Lese-Modus Shizuku: uiautomator dump per Shizuku-Shell (wie bisher). */
@@ -57,14 +58,10 @@ public final class ScreenReader {
      * Datei neu zu schreiben, las der folgende cat-Zugriff still den
      * ALTEN Dump eines früheren Fensters aus (Fenster-Verwechslung,
      * Gerätefehler 18.12.2026: Vivaldi-Baum statt Installer-Baum).
-     *
-     * Seit v1.15 zuerst /data/local/tmp: Dort kann nur der Shell-
-     * Benutzer lesen. /sdcard ist der gemeinsame Speicher, den andere
-     * Apps mit Dateizugriff mitlesen können — der Dump enthält den
-     * kompletten Bildschirmtext (z. B. Banking). /sdcard bleibt nur
-     * als Notlösung, falls /data/local/tmp auf einem Gerät scheitert.
      */
     private static final String[] DUMP_DIRS = {
+            // Zuerst der Shell-Ordner: Auf /sdcard könnten andere Apps mit
+            // Speicherzugriff den gelesenen Text kurzzeitig mitlesen.
             "/data/local/tmp",
             "/sdcard"
     };
@@ -82,10 +79,6 @@ public final class ScreenReader {
         }
         return paths;
     }
-
-    /** „u0 com.example.app/..." in dumpsys-Zeilen -> Paketname davor. */
-    private static final Pattern USER_PACKAGE =
-            Pattern.compile("\\bu0\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
 
     private ScreenReader() {
     }
@@ -105,9 +98,23 @@ public final class ScreenReader {
         return MODE_A11Y.equals(getReadMode(context));
     }
 
-    /** Ist die Engine des gewählten Modus einsatzbereit? */
+    /** Ist mindestens einer der beiden Lese-Wege einsatzbereit? */
     public static boolean isEngineReady(Context context) {
-        return isA11yMode(context) ? A11yReaderService.isActive() : isShizukuReady();
+        return A11yReaderService.isActive() || isShizukuReady();
+    }
+
+    /**
+     * Welcher Weg liest tatsächlich? Der gewählte, wenn er bereit ist;
+     * sonst der andere, falls der bereit ist. So verlangt CST nie die
+     * Bedienungshilfe, während Shizuku/Porter läuft, und umgekehrt.
+     * Ist keiner bereit, bleibt es beim gewählten (für die Meldung).
+     */
+    public static boolean effectiveA11yMode(Context context) {
+        boolean chosen = isA11yMode(context);
+        if (A11yReaderService.isActive()) {
+            return chosen || !isShizukuReady();
+        }
+        return chosen && !isShizukuReady();
     }
 
     /**
@@ -116,14 +123,14 @@ public final class ScreenReader {
      * über die Wurzel des aktiven Fensters.
      */
     public static String getForegroundPackage(Context context) {
-        return isA11yMode(context)
+        return effectiveA11yMode(context)
                 ? A11yReaderService.getActivePackage()
                 : getFocusedPackage();
     }
 
     /** Liest den Fenster-Text im gewählten Modus (gleiche Filterlogik). */
     public static ReadResult readText(Context context, String target) {
-        return isA11yMode(context)
+        return effectiveA11yMode(context)
                 ? A11yReaderService.readWindowText(context, target)
                 : dumpAndExtractText(context, target);
     }
@@ -139,7 +146,7 @@ public final class ScreenReader {
      * angenommener Geste/Aktion.
      */
     public static boolean scrollWindow(Context context, boolean forward) {
-        if (isA11yMode(context)) {
+        if (effectiveA11yMode(context)) {
             return A11yReaderService.scrollActiveWindow(forward);
         }
         try {
@@ -164,7 +171,6 @@ public final class ScreenReader {
      * folgen oben→unten. Nur Elemente mit Grenzen kommen vor.
      */
     public static List<TextElement> sortReadingOrder(List<TextElement> input) {
-        // Seit v1.15 in TextLogic (dort mit Unit-Tests abgesichert).
         return TextLogic.sortReadingOrder(input, ScreenReader::boxOf);
     }
 
@@ -173,6 +179,10 @@ public final class ScreenReader {
         Rect r = element.bounds;
         return r == null ? null : new int[]{r.left, r.top, r.right, r.bottom};
     }
+
+    // ------------------------------------------------------------------
+    // Element-Lesen (Texte + Bildschirm-Grenzen) für die Stück-Auswahl
+    // ------------------------------------------------------------------
 
     /**
      * Ein einzelnes Textelement des Fensters samt seiner Grenzen in
@@ -245,9 +255,67 @@ public final class ScreenReader {
      * sonst alle Elemente des Fensters.
      */
     public static ElementsResult readElements(Context context, String target) {
-        return isA11yMode(context)
+        return effectiveA11yMode(context)
                 ? A11yReaderService.readWindowElements(context, target)
                 : dumpAndExtractElements(context, target);
+    }
+
+    // ------------------------------------------------------------------
+    // Einfügen (seit v2.0, Chat-Übersetzer)
+    // ------------------------------------------------------------------
+
+    /**
+     * Text in das Eingabefeld des Ziel-Fensters setzen. Bereits
+     * Geschriebenes bleibt stehen. Passwortfelder werden nie befüllt,
+     * abgeschickt wird nichts. Im Shizuku-Modus muss der Text schon in
+     * der Zwischenablage liegen.
+     */
+    public static boolean insertText(Context context, String target, String text)
+            throws Exception {
+        if (effectiveA11yMode(context)) {
+            return A11yReaderService.insertText(target, text);
+        }
+        for (String path : dumpPathsForThisRead()) {
+            String xml = fetchDump(context, path, new String[1]);
+            if (xml == null) {
+                continue;
+            }
+            Rect field = findInputField(xml, target);
+            if (field == null) {
+                return false;
+            }
+            if (runShell("input tap " + field.centerX() + " " + field.centerY())
+                    .exitCode != 0) {
+                return false;
+            }
+            Thread.sleep(500);
+            // 279 = KEYCODE_PASTE
+            return runShell("input keyevent 279").exitCode == 0;
+        }
+        return false;
+    }
+
+    /** Unterstes Eingabefeld des Pakets (in Chats das Nachrichtenfeld). */
+    private static Rect findInputField(String xml, String target) throws Exception {
+        XmlPullParser parser = Xml.newPullParser();
+        parser.setInput(new StringReader(xml));
+        Rect best = null;
+        for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
+                event = parser.next()) {
+            if (event != XmlPullParser.START_TAG
+                    || !target.equals(parser.getAttributeValue(null, "package"))
+                    || "true".equals(parser.getAttributeValue(null, "password"))) {
+                continue;
+            }
+            String type = parser.getAttributeValue(null, "class");
+            Rect bounds = parseBounds(parser.getAttributeValue(null, "bounds"));
+            if (type != null && type.endsWith("EditText") && bounds != null
+                    && bounds.width() > 0 && bounds.height() > 0
+                    && (best == null || bounds.bottom > best.bottom)) {
+                best = bounds;
+            }
+        }
+        return best;
     }
 
     // ------------------------------------------------------------------
@@ -277,7 +345,7 @@ public final class ScreenReader {
     public static String getFocusedPackage() {
         try {
             ShellResult win = runShell("dumpsys window windows");
-            String pkg = extractFocusPackage(win.stdout, "mCurrentFocus", "mFocusedApp");
+            String pkg = TextLogic.focusPackage(win.stdout, "mCurrentFocus", "mFocusedApp");
             if (pkg != null) {
                 return pkg;
             }
@@ -285,27 +353,10 @@ public final class ScreenReader {
         }
         try {
             ShellResult act = runShell("dumpsys activity activities");
-            return extractFocusPackage(act.stdout, "ResumedActivity", "mResumedActivity");
+            return TextLogic.focusPackage(act.stdout, "ResumedActivity", "mResumedActivity");
         } catch (Throwable ignored) {
             return null;
         }
-    }
-
-    private static String extractFocusPackage(String dump, String... markers) {
-        if (dump == null) {
-            return null;
-        }
-        for (String line : dump.split("\n")) {
-            for (String marker : markers) {
-                if (line.contains(marker)) {
-                    Matcher m = USER_PACKAGE.matcher(line);
-                    if (m.find()) {
-                        return m.group(1);
-                    }
-                }
-            }
-        }
-        return null;
     }
 
     // ------------------------------------------------------------------
@@ -348,7 +399,7 @@ public final class ScreenReader {
      * Seit v1.14.1 gilt: Ist ein Ziel-Paket gesetzt und findet sich
      * kein einziger Knoten davon im Dump, ist das ein FEHLER — bis
      * v1.14 wurden dann still alle Knoten des Dumps übernommen, was
-     * auf Joachims Gerät den Baum eines Hintergrund-Fensters
+     * auf einem Testgerät den Baum eines Hintergrund-Fensters
      * (Vivaldi) lieferte, während vorn eine andere App (Installer)
      * zu sehen war. Lieber laut scheitern als fremden Text kopieren.
      * Nur ohne Ziel-Paket werden alle Knoten übernommen.
@@ -386,46 +437,6 @@ public final class ScreenReader {
     }
 
     /**
-     * Seit v1.15 die EINE Stelle für Dump schreiben → lesen → löschen
-     * (vorher doppelt in Text- und Element-Lesung). Die Datei wird in
-     * jedem Fall wieder gelöscht (finally) — auch wenn der Dump
-     * scheitert oder eine Ausnahme fliegt; vorher konnte bei einem
-     * Fehlschlag eine Datei mit Bildschirmtext liegen bleiben.
-     * Liefert das XML oder null (Fehlertext dann in errorOut[0]).
-     */
-    private static String fetchDump(Context context, String path, String[] errorOut)
-            throws Exception {
-        try {
-            // Zieldatei vorher entfernen; ein „ERROR" in der Ausgabe
-            // gilt als Fehlschlag, auch bei Exit-Code 0.
-            runShell("rm -f " + path);
-            ShellResult dump = runShell("uiautomator dump " + path);
-            if (dump.exitCode != 0 || dump.combined.contains("ERROR")) {
-                errorOut[0] = context.getString(R.string.error_dump_failed,
-                        path, dump.exitCode, dump.combined.trim());
-                return null;
-            }
-            ShellResult cat = runShell("cat " + path);
-            if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
-                errorOut[0] = context.getString(R.string.error_dump_unreadable,
-                        path, cat.combined.trim());
-                return null;
-            }
-            return cat.stdout;
-        } finally {
-            try {
-                runShell("rm -f " + path);
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
-    /** Passwortfeld im Dump? Dessen Inhalt wird nie übernommen (seit v1.15). */
-    private static boolean isPasswordNode(XmlPullParser parser) {
-        return "true".equals(parser.getAttributeValue(null, "password"));
-    }
-
-    /**
      * Alle text-Attribute in Dokumentreihenfolge; Folge-Duplikate werden
      * zusammengefasst. Ist packageFilter gesetzt, werden nur Knoten dieses
      * Pakets übernommen.
@@ -440,8 +451,7 @@ public final class ScreenReader {
             if (event == XmlPullParser.START_TAG) {
                 if (packageFilter == null
                         || packageFilter.equals(parser.getAttributeValue(null, "package"))) {
-                    String value = isPasswordNode(parser)
-                            ? null : parser.getAttributeValue(null, "text");
+                    String value = nodeText(parser);
                     if (value != null) {
                         value = value.trim();
                         if (!value.isEmpty() && !value.equals(last)) {
@@ -506,6 +516,50 @@ public final class ScreenReader {
         }
         return ElementsResult.failure(context.getString(R.string.error_tree_unreadable,
                 lastError[0] != null ? lastError[0] : ""));
+    }
+
+    /**
+     * Die EINE Stelle für Dump schreiben → lesen → löschen. Die Datei
+     * wird in jedem Fall wieder gelöscht. Liefert das XML oder null
+     * (Fehlertext dann in errorOut[0]).
+     */
+    private static String fetchDump(Context context, String path, String[] errorOut)
+            throws Exception {
+        try {
+            // Zieldatei vorher entfernen; ein „ERROR" in der Ausgabe
+            // gilt als Fehlschlag, auch bei Exit-Code 0.
+            runShell("rm -f " + path);
+            ShellResult dump = runShell("uiautomator dump " + path);
+            if (dump.exitCode != 0 || dump.combined.contains("ERROR")) {
+                errorOut[0] = context.getString(R.string.error_dump_failed,
+                        path, dump.exitCode, dump.combined.trim());
+                return null;
+            }
+            ShellResult cat = runShell("cat " + path);
+            if (cat.exitCode != 0 || !cat.stdout.contains("<hierarchy")) {
+                errorOut[0] = context.getString(R.string.error_dump_unreadable,
+                        path, cat.combined.trim());
+                return null;
+            }
+            return cat.stdout;
+        } finally {
+            try {
+                runShell("rm -f " + path);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** Text des Knotens; ersatzweise die Inhaltsbeschreibung — wie im
+     *  Bedienungshilfe-Modus (fehlte im Shizuku-Modus bis v1.14). */
+    private static String nodeText(XmlPullParser parser) {
+        if ("true".equals(parser.getAttributeValue(null, "password"))) {
+            // Passwortfelder nie übernehmen (seit v1.15).
+            return null;
+        }
+        String text = parser.getAttributeValue(null, "text");
+        return text != null && !text.trim().isEmpty()
+                ? text : parser.getAttributeValue(null, "content-desc");
     }
 
     /** bounds-Attribut des Dumps, Format „[links,oben][rechts,unten]". */
@@ -577,8 +631,7 @@ public final class ScreenReader {
                 }
                 if (packageFilter == null
                         || packageFilter.equals(parser.getAttributeValue(null, "package"))) {
-                    String value = isPasswordNode(parser)
-                            ? null : parser.getAttributeValue(null, "text");
+                    String value = nodeText(parser);
                     if (value != null) {
                         value = value.trim();
                         if (!value.isEmpty()) {

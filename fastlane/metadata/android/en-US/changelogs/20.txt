@@ -1,0 +1,7 @@
+• No internet access any more, no Google components
+• "Everything" now really starts at the top and tells you if text is missing
+• No more text from the wrong window
+• The icon copes with folding and rotating
+• Frames work around single lines
+• New: translate chats and insert your answer directly
+• Many more bug fixes

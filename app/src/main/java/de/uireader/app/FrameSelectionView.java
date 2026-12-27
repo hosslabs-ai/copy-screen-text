@@ -33,6 +33,8 @@ public class FrameSelectionView extends View {
     }
 
     private OnFrameStateListener stateListener;
+    /** Kurzer Tipp, bevor ein Rahmen steht: Auswahl beenden (seit v2.0). */
+    private Runnable dismissListener;
 
     private final float density;
     private final Paint dimPaint = new Paint();
@@ -54,6 +56,11 @@ public class FrameSelectionView extends View {
      *  ausfällt, bleibt der alte stehen). */
     private final Rect frameBeforeRedraw = new Rect();
     private boolean hadFrameBeforeRedraw = false;
+
+    /** Kleinster Rahmen: eine einzelne kurze Textzeile muss hineinpassen
+     *  (bis v1.14 wurden flache Rahmen unter 40 dp still verworfen). */
+    private static final int MIN_WIDTH_DP = 24;
+    private static final int MIN_HEIGHT_DP = 14;
 
     // Zieh-Zustand
     private static final int DRAG_NONE = 0;
@@ -89,6 +96,10 @@ public class FrameSelectionView extends View {
 
     private int dp(float value) {
         return Math.round(value * density);
+    }
+
+    public void setOnDismissListener(Runnable listener) {
+        this.dismissListener = listener;
     }
 
     public void setOnFrameStateListener(OnFrameStateListener listener) {
@@ -204,7 +215,8 @@ public class FrameSelectionView extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (drawing) {
                     drawing = false;
-                    if (frame.width() >= dp(60) && frame.height() >= dp(40)) {
+                    if (frame.width() >= dp(MIN_WIDTH_DP)
+                            && frame.height() >= dp(MIN_HEIGHT_DP)) {
                         frameDefined = true;
                         if (stateListener != null) {
                             stateListener.onFrameReady();
@@ -214,6 +226,11 @@ public class FrameSelectionView extends View {
                         frame.set(frameBeforeRedraw);
                     } else {
                         frameDefined = false;
+                        if (dismissListener != null && frame.width() < dp(8)
+                                && frame.height() < dp(8)) {
+                            dismissListener.run();
+                            return true;
+                        }
                     }
                     invalidate();
                     return true;
@@ -228,12 +245,16 @@ public class FrameSelectionView extends View {
     /** Welche Zone wurde getroffen? Griffe schlagen „innen" (Verschieben). */
     private int hitMode(float x, float y) {
         int zone = dp(30);
-        boolean nearLeft = Math.abs(x - frame.left) <= zone;
-        boolean nearRight = Math.abs(x - frame.right) <= zone;
-        boolean nearTop = Math.abs(y - frame.top) <= zone;
-        boolean nearBottom = Math.abs(y - frame.bottom) <= zone;
-        boolean nearCenterX = Math.abs(x - frame.centerX()) <= zone;
-        boolean nearCenterY = Math.abs(y - frame.centerY()) <= zone;
+        // Nach innen reichen die Griffe höchstens über ein Viertel des
+        // Rahmens, sonst liessen sich flache Rahmen nie verschieben.
+        int inX = Math.min(zone, frame.width() / 4);
+        int inY = Math.min(zone, frame.height() / 4);
+        boolean nearLeft = x >= frame.left - zone && x <= frame.left + inX;
+        boolean nearRight = x >= frame.right - inX && x <= frame.right + zone;
+        boolean nearTop = y >= frame.top - zone && y <= frame.top + inY;
+        boolean nearBottom = y >= frame.bottom - inY && y <= frame.bottom + zone;
+        boolean nearCenterX = Math.abs(x - frame.centerX()) <= inX;
+        boolean nearCenterY = Math.abs(y - frame.centerY()) <= inY;
         if (nearLeft && nearTop) return DRAG_TL;
         if (nearRight && nearTop) return DRAG_TR;
         if (nearLeft && nearBottom) return DRAG_BL;
@@ -248,8 +269,8 @@ public class FrameSelectionView extends View {
 
     /** Ziehen anwenden; Mindestgrösse und Bildschirmränder einhalten. */
     private void applyDrag(int dx, int dy) {
-        int minWidth = dp(90);
-        int minHeight = dp(60);
+        int minWidth = dp(MIN_WIDTH_DP);
+        int minHeight = dp(MIN_HEIGHT_DP);
         int margin = dp(4);
         int maxX = getWidth() - margin;
         int maxY = getHeight() - margin;

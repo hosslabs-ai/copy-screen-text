@@ -2,27 +2,26 @@ plugins {
     id 'com.android.application'
 }
 
+def signingFile = System.getenv('CST_KEYSTORE_FILE')
+
 android {
+    // Interner Name des Quelltexts; öffentlich zählt die applicationId.
     namespace 'de.uireader.app'
     compileSdk 34
 
     defaultConfig {
-        applicationId 'de.uireader.app'
+        // Nach der ersten Veröffentlichung bei F-Droid NIE mehr ändern.
+        applicationId 'io.github.hosslabs_ai.copyscreentext'
         minSdk 29
         targetSdk 34
-        versionCode 18
-        versionName '1.15'
+        versionCode 20
+        versionName '2.0'
     }
 
-    // Seit v1.15: Signatur für Builds auf GitHub. Der Schlüssel kommt
-    // aus GitHub-Secrets (CST_KEYSTORE_FILE / CST_KEYSTORE_PASSWORD /
-    // CST_KEY_ALIAS / CST_KEY_PASSWORD) und liegt NIE im Repo. Fehlen
-    // die Variablen (z. B. lokaler Bau), gilt der normale Debug-Schlüssel.
-    def ksFile = System.getenv('CST_KEYSTORE_FILE')
     signingConfigs {
-        if (ksFile) {
-            cst {
-                storeFile file(ksFile)
+        if (signingFile) {
+            release {
+                storeFile file(signingFile)
                 storePassword System.getenv('CST_KEYSTORE_PASSWORD')
                 keyAlias System.getenv('CST_KEY_ALIAS')
                 keyPassword System.getenv('CST_KEY_PASSWORD')
@@ -32,15 +31,14 @@ android {
 
     buildTypes {
         debug {
-            minifyEnabled false
-            if (ksFile) {
-                signingConfig signingConfigs.cst
+            if (signingFile) {
+                signingConfig signingConfigs.release
             }
         }
         release {
             minifyEnabled false
-            if (ksFile) {
-                signingConfig signingConfigs.cst
+            if (signingFile) {
+                signingConfig signingConfigs.release
             }
         }
     }
@@ -49,18 +47,26 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    buildFeatures {
+        // Schnittstelle zum freien Übersetzer „Offline Translator“
+        aidl true
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+
+    // Verschlüsselter Google-Abhängigkeitsblock: bei F-Droid unerwünscht.
+    dependenciesInfo {
+        includeInApk false
+        includeInBundle false
+    }
 }
 
 dependencies {
+    // Einzige Abhängigkeit im Programm: Shizuku (frei, Apache-2.0).
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
-    // Seit v1.14: On-Device-Übersetzung (ML Kit). Nur MlKitTranslator
-    // spricht diese Klassen an; für einen Build ohne ML Kit
-    // (F-Droid-/GPL-Linie) diese zwei Zeilen und MlKitTranslator.java
-    // weglassen — die Brücke (Translator) meldet dann „nicht verfügbar".
-    implementation 'com.google.mlkit:translate:17.0.3'
-    implementation 'com.google.mlkit:language-id:17.0.6'
-
-    // Seit v1.15: Unit-Tests (app/src/test), laufen ohne Gerät.
     testImplementation 'junit:junit:4.13.2'
 }

@@ -12,10 +12,10 @@ Per Schalter lässt sich ein schwebendes Symbol über anderen Apps einblenden: A
 
 Grenzen: Passwortfelder sind im UI-Baum maskiert und bleiben es. Manche Apps verstecken Knoten oder liefern leere Texte; dann gibt es nichts zu lesen. Gelesen wird nur, was die Oberfläche als Text-Knoten anbietet — keine Pixel, keine OCR, kein Umgehen von Verschlüsselung. Eigenes Gerät, eigene Inhalte, eigene Freigabe.
 
-Keine Werbung, keine Tracker. Die einzige Netzwerknutzung ist eine optionale Update-Prüfung gegen die GitHub-Releases des Projekts.
+Kein Internetzugriff, keine Werbung, keine Tracker. Was du liest, bleibt auf deinem Gerät, bis du es selbst weitergibst.
 
 Die App ist zweisprachig (Deutsch/Englisch) und freie Software unter der GPLv3.
 
-Autor: Hoss Labs
+Erfunden von Joachim „Hoss“ Ehmann, Hoss Labs
 
 Links: Shizuku — https://shizuku.rikka.app · Porter — https://porter.darken.eu

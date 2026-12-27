@@ -12,10 +12,10 @@ A floating icon can be shown over other apps: tap it to read the current foregro
 
 Limits: Password fields are masked in the UI tree and stay masked. Some apps hide nodes or deliver empty texts; then there is nothing to read. Only what the interface offers as text nodes is read — no pixels, no OCR, no bypassing encryption. Your own device, your own content, your own grant.
 
-No ads, no trackers. The only network use is an optional update check against the project's GitHub releases.
+No internet access, no ads, no trackers. What you read stays on your device until you pass it on yourself.
 
 The app is bilingual (German/English) and free software under the GPLv3.
 
-Author: Hoss Labs
+Invented by Joachim "Hoss" Ehmann, Hoss Labs
 
 Links: Shizuku — https://shizuku.rikka.app · Porter — https://porter.darken.eu

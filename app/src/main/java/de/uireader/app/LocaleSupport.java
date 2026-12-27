@@ -84,8 +84,12 @@ public final class LocaleSupport {
     public static Context wrap(Context base) {
         Locale locale = new Locale(effectiveLanguage(base));
         Locale.setDefault(locale);
-        Configuration config = new Configuration(base.getResources().getConfiguration());
-        config.setLocale(locale);
+        // Nur die Sprache überschreiben (leere Konfiguration als Delta).
+        // Bis v1.14 wurde die ganze Konfiguration kopiert und damit auch
+        // die Bildschirmgrösse eingefroren: Nach dem Auf-/Zuklappen
+        // oder Drehen rechnete die laufende Blase mit alten Massen.
+        Configuration config = new Configuration();
+        config.fontScale = 0;
         config.setLocales(new LocaleList(locale));
         return base.createConfigurationContext(config);
     }

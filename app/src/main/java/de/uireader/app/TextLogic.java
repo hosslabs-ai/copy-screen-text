@@ -2,6 +2,8 @@ package de.uireader.app;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Reine Logik ohne Android-Abhängigkeit (seit v1.15). Alles, was hier
@@ -139,51 +141,28 @@ public final class TextLogic {
     }
 
     // ------------------------------------------------------------------
-    // Versionen
+    // Vordergrund-Fenster
     // ------------------------------------------------------------------
 
-    /** „v1.9" → „1.9" (führendes v/V und Leerzeichen entfernen). */
-    public static String normalizeVersion(String version) {
-        if (version == null) {
-            return "";
-        }
-        String v = version.trim();
-        if (v.startsWith("v") || v.startsWith("V")) {
-            v = v.substring(1);
-        }
-        return v.trim();
-    }
+    /** „u0 com.example.app/..." — auch Arbeitsprofile (u10 usw.). */
+    private static final Pattern USER_PACKAGE =
+            Pattern.compile("\\bu\\d+\\s+([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
 
-    /**
-     * Numerischer Vergleich punktgetrennter Versionen („1.10" &gt; „1.9").
-     * Rückgabe &gt; 0, wenn a neuer ist als b; 0 bei Gleichstand.
-     */
-    public static int compareVersions(String a, String b) {
-        String[] partsA = normalizeVersion(a).split("\\.");
-        String[] partsB = normalizeVersion(b).split("\\.");
-        int length = Math.max(partsA.length, partsB.length);
-        for (int i = 0; i < length; i++) {
-            int numA = i < partsA.length ? leadingNumber(partsA[i]) : 0;
-            int numB = i < partsB.length ? leadingNumber(partsB[i]) : 0;
-            if (numA != numB) {
-                return Integer.compare(numA, numB);
+    /** Paket aus der ersten dumpsys-Zeile, die eine der Marken enthält. */
+    static String focusPackage(String dump, String... markers) {
+        if (dump == null) {
+            return null;
+        }
+        for (String line : dump.split("\n")) {
+            for (String marker : markers) {
+                if (line.contains(marker)) {
+                    Matcher matcher = USER_PACKAGE.matcher(line);
+                    if (matcher.find()) {
+                        return matcher.group(1);
+                    }
+                }
             }
         }
-        return 0;
-    }
-
-    private static int leadingNumber(String part) {
-        int end = 0;
-        while (end < part.length() && Character.isDigit(part.charAt(end))) {
-            end++;
-        }
-        if (end == 0) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(part.substring(0, end));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return null;
     }
 }

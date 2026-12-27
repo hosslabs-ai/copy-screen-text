@@ -11,19 +11,22 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Sichtbarkeit der Dauer-Benachrichtigung des Symbols (ab API 33 Laufzeit) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Nur für die Update-Prüfung gegen die GitHub-Releases (seit v1.9);
-         sonst geht in dieser App nichts ins Netz -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Seit v1.14 für den ML-Kit-Sprachpaket-Download (Netzstatus) -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Seit v1.15: kein Backup. Verlauf und letztes Ergebnis enthalten
-         kopierten Bildschirmtext (z. B. aus Banking-Apps); der soll
-         weder in die Google-Cloud-Sicherung noch per Geräteumzug
-         mitwandern. -->
+    <!-- Bewusst KEIN Internetzugriff (seit v2.0). tools/hoss_check.py
+         schlägt an, wenn er versehentlich zurückkommt. -->
+
+    <!-- Ab Android 11 nötig, damit CST erkennt, ob Shizuku bzw. Porter
+         installiert ist, und den Manager öffnen kann. -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <!-- Freier Übersetzer für „Chat übersetzen“ -->
+        <package android:name="dev.davidv.translator" />
+    </queries>
+
+    <!-- allowBackup=false: Kopierte Texte sollen nicht in der
+         Google-Sicherung landen. -->
     <application
         android:allowBackup="false"
-        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="Copy Screen Text"
         android:icon="@mipmap/ic_launcher"
@@ -34,12 +37,6 @@
         <meta-data
             android:name="moe.shizuku.client.V3_SUPPORT"
             android:value="true" />
-
-        <!-- ML Kit / Play Services: Die nötigen Einträge (gms.version,
-             MlKitInitProvider, Komponenten-Registrare, Datatransport)
-             fügt seit v1.15 der Gradle-Manifest-Merger aus den
-             Bibliotheken ein. Die frühere Handabschrift für den
-             manuellen Bau kollidierte mit den Bibliothekswerten. -->
 
         <activity
             android:name=".MainActivity"

@@ -4,7 +4,7 @@
          liegen in values/strings.xml. -->
 
     <string name="cst_title">CST — Copy Screen Text</string>
-    <string name="author_byline">Autor: Hoss Labs</string>
+    <string name="author_byline">Eine Idee von Hoss Labs</string>
     <string name="logo_description">Hoss-Labs-Logo</string>
     <string name="a11y_service_description">Liest nur auf Wunsch des Nutzers den Text des gerade aktiven Fensters (keine Bilder) und kopiert ihn in die Zwischenablage. Es werden keine Daten gesammelt oder gesendet.</string>
 
@@ -38,15 +38,6 @@
     <string name="btn_adopt_focus">Fokus übernehmen</string>
     <string name="btn_copy">Kopieren</string>
     <string name="btn_share">Teilen</string>
-
-    <!-- Update-Prüfung (GitHub-Releases, seit v1.9) -->
-    <string name="menu_check_updates">Nach Updates suchen</string>
-    <string name="update_available">Neue Version %1$s verfügbar</string>
-    <string name="update_btn_open">Öffnen</string>
-    <string name="toast_update_checking">Suche nach Updates …</string>
-    <string name="toast_update_none">Kein Update verfügbar — Copy Screen Text ist aktuell.</string>
-    <string name="toast_update_not_configured">Die Update-Prüfung ist noch nicht eingerichtet.</string>
-    <string name="toast_update_failed">Update-Prüfung fehlgeschlagen — bitte Verbindung prüfen.</string>
 
     <!-- Statusmeldungen (MainActivity) -->
     <string name="status_a11y_active">Status: Lese-Modus Bedienungshilfe — aktiv.</string>
@@ -146,7 +137,6 @@
     <!-- A11yReaderService (Bedienungshilfen-Engine) -->
     <string name="error_a11y_service_inactive">Die Bedienungshilfe von Copy Screen Text ist nicht aktiv.\nBitte in der App über „Bedienungshilfe aktivieren“ einschalten.</string>
     <string name="error_no_active_window">Kein aktives Fenster lesbar. Bitte zuerst in das Fenster tippen, das gelesen werden soll.</string>
-    <string name="note_target_not_in_window">Zielpaket nicht im Fenster gefunden — zeige alles</string>
     <string name="error_no_text_in_window">Kein Text im Fenster gefunden. Manche Apps verstecken ihre Inhalte vor der Bedienungshilfen-Hierarchie.</string>
     <string name="error_a11y_read_failed">Fehler beim Lesen über die Bedienungshilfe: %1$s</string>
 
@@ -168,14 +158,13 @@
     <string name="menu_copy_all">Alles kopieren</string>
     <string name="menu_pick_piece">Stück wählen</string>
     <string name="menu_cancel">Abbrechen</string>
-    <string name="selection_hint">Tippe auf das Textstück, das du haben willst — zurechtschneiden kannst du es danach.</string>
+    <string name="selection_hint">Textstück antippen. Wischen beendet.</string>
     <string name="selection_list_title">Textstück auswählen:</string>
     <string name="toast_piece_copied">Kopiert: %1$s</string>
     <string name="toast_no_elements">Copy Screen Text: Kein auswählbarer Text auf diesem Bildschirm gefunden.</string>
 
     <!-- Feinauswahl, zweite Stufe (seit v1.13) -->
-    <string name="fine_title">Auswahl verfeinern:</string>
-    <string name="fine_hint">Ziehe die Auswahlgriffe auf genau den Teil, den du brauchst — oder kopiere unten gleich das ganze Stück.</string>
+    <string name="fine_title">Auswahl verfeinern</string>
     <string name="fine_copy_selection">Markierung kopieren</string>
     <string name="fine_close">Schliessen</string>
     <plurals name="bubble_lines_copied">
@@ -184,34 +173,48 @@
     </plurals>
 
     <!-- v1.14: Bereichs-Auswahl, Sammel-Modus, Umfang, Verlauf, Links, Übersetzung -->
-    <string name="menu_pick_frame">Bereich wählen (Rahmen)</string>
-    <string name="menu_collect_pieces">Mehrere Stücke sammeln</string>
-    <string name="selection_hint_collect">Tippe Stücke an, um sie zu sammeln — ein gesammeltes Stück erneut antippen entfernt es wieder.</string>
-    <string name="collect_copy">Gesammelte kopieren (%1$d)</string>
-    <string name="frame_hint">Ziehe ein Rechteck über den gewünschten Teil — danach an den Ecken feinziehen oder innen verschieben, dann OK tippen.</string>
+    <string name="menu_pick_frame">Rahmen ziehen</string>
+    <string name="menu_collect_pieces">Mehrere sammeln</string>
+    <string name="selection_hint_collect">Stücke antippen, erneut antippen entfernt.</string>
+    <string name="collect_copy">Kopieren (%1$d)</string>
+    <string name="frame_hint">Rahmen um den Text ziehen, dann OK.</string>
     <string name="frame_ok">OK</string>
     <string name="toast_no_text_in_frame">Copy Screen Text: Kein Text innerhalb des Rahmens.</string>
-    <string name="scope_title">Wie viel soll übernommen werden?</string>
+    <string name="scope_title">Wie viel übernehmen?</string>
     <string name="scope_this_only">Nur dieses Stück</string>
     <string name="scope_pm5">±5 Zeilen</string>
     <string name="scope_to_end">Ab hier bis zum Ende</string>
     <string name="scope_all">Alles</string>
     <string name="scope_working">Es wird weitergelesen …</string>
     <string name="scope_stop">Stopp</string>
-    <string name="toast_scope_limit">Copy Screen Text: Lesen an der Sicherheitsgrenze gestoppt.</string>
+    <string name="toast_scope_limit">Copy Screen Text: Nicht alles gelesen — der Text kann unvollständig sein.</string>
     <string name="history_title">Zuletzt kopiert:</string>
     <string name="toast_recopied">Erneut kopiert.</string>
     <string name="footer_github_line">github.com/hosslabs-ai</string>
     <string name="links_line">Shizuku: shizuku.rikka.app · Porter: porter.darken.eu</string>
     <string name="translate_btn">Übersetzen</string>
-    <string name="translate_target_label">Zielsprache:</string>
-    <string name="translate_working">Übersetze … (beim ersten Mal wird vorher das Sprachpaket geladen)</string>
-    <string name="translate_unavailable">Übersetzen ist auf diesem Gerät nicht verfügbar — dafür braucht es die Google-Play-Dienste (ML Kit) auf dem Gerät.</string>
-    <string name="translate_failed">Übersetzung fehlgeschlagen: %1$s</string>
-    <string name="translate_same_language">Der Text ist bereits in der Zielsprache (%1$s).</string>
-    <string name="translate_detected">Erkannte Sprache: %1$s → %2$s</string>
     <string name="translate_no_text">Noch nichts zum Übersetzen da — bitte zuerst Text lesen oder auswählen.</string>
-    <string name="translate_source_unknown">Die Sprache dieses Textes konnte nicht erkannt werden.</string>
     <string name="error_target_not_in_dump">Das Vordergrund-Fenster konnte nicht gelesen werden: Sein Text war nicht Teil des gelesenen Baums — es wurde nichts kopiert. Bitte erneut versuchen.</string>
     <string name="toast_window_changed">Copy Screen Text: Das Vordergrund-Fenster hat während der Auswahl gewechselt — nichts kopiert. Bitte die Auswahl neu starten.</string>
+    <!-- Menü und „Über CST" (seit v2.0) -->
+    <string name="menu_about">Über CST</string>
+    <string name="menu_releases">Neueste Version (Webseite)</string>
+    <string name="about_text">Version %1$s\n\nErfunden von Joachim „Hoss“ Ehmann · Hoss Labs\n\nWie es dazu kam: Ein Chat in einer Banking-App ließ sich nicht kopieren, und der Screenshot war schwarz. Der Text stand aber da. Also holt CST den Text direkt aus dem Fenster statt aus einem Bild.\n\nCST hat keinen Internetzugriff. Was du liest, bleibt auf deinem Gerät, bis du es selbst weitergibst.\n\n© 2026 Joachim Ehmann (Hoss Labs). Freie Software unter der GNU GPL Version 3 oder neuer: Du darfst CST weitergeben und verändern. Ohne jede Gewährleistung.\n\nQuelltext und Lizenz: https://github.com/hosslabs-ai/copy-screen-text</string>
+    <string name="translate_chooser_title">Übersetzen mit …</string>
+    <string name="translate_no_app">Keine passende Übersetzungs-App gefunden. Der Text lässt sich stattdessen kopieren oder teilen.</string>
+    <!-- Chat übersetzen (seit v2.0) -->
+    <string name="menu_chat">Chat übersetzen</string>
+    <string name="selection_hint_chat">Nachricht antippen. Wischen beendet.</string>
+    <string name="chat_write_only">Nur schreiben</string>
+    <string name="chat_language">Gegenüber schreibt: %1$s (antippen zum Wechseln)</string>
+    <string name="chat_working">Übersetze …</string>
+    <string name="chat_answer_hint">Deine Antwort auf %1$s</string>
+    <string name="chat_translate_to">Übersetzen: %1$s</string>
+    <string name="chat_insert">In den Chat einfügen</string>
+    <string name="chat_inserted">Eingefügt. Bitte kurz prüfen und selbst abschicken.</string>
+    <string name="chat_insert_manual">Die Übersetzung ist kopiert. Bitte lange ins Nachrichtenfeld drücken und „Einfügen“ wählen.</string>
+    <string name="chat_failed">Das hat nicht geklappt. Sind in der App „Offline Translator“ beide Sprachen geladen?</string>
+    <string name="chat_setup">Zum Übersetzen nutzt CST die freie App „Offline Translator“. Sie arbeitet auf deinem Gerät. Bitte einmal installieren, öffnen und dort beide Sprachen laden, zum Beispiel Deutsch und Spanisch.</string>
+    <string name="chat_setup_open">Bei F-Droid ansehen</string>
+    <string name="collect_title">Stücke sammeln</string>
 </resources>

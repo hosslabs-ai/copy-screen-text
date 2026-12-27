@@ -13,5 +13,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 
-# Schlüssel-Passwörter nie ins Repo (seit v1.15)
+# Schlüssel-Passwörter nie ins Repo
 *.password
+__pycache__/

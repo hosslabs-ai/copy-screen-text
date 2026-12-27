@@ -23,12 +23,9 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -84,13 +81,9 @@ import rikka.shizuku.Shizuku;
  * Bubble-Schalter — der fragt ausschließlich die Overlay-Erlaubnis an
  * und zeigt sonst nur eine Statusnotiz).
  *
- * Seit v1.9 prüft die App beim Start still gegen die GitHub-Releases
- * (siehe {@link UpdateChecker}), ob eine neuere Version vorliegt, und
- * zeigt dann einen dezenten Hinweis über dem Fußzeilen-Logo; derselbe
- * Check lässt sich jederzeit über den Menüpunkt „Nach Updates suchen"
- * von Hand anstoßen (der meldet dann auch „kein Update" per Toast).
- * Solange in UpdateChecker.REPO noch der Platzhalter steht, bleibt die
- * Prüfung komplett inaktiv.
+ * Seit v2.0 hat die App keinen Internetzugriff mehr: Die frühere
+ * Update-Prüfung ist nur noch ein Link im Menü, und das Übersetzen
+ * übernimmt eine App des Nutzers ({@link TranslateHandoff}).
  *
  * Seit v1.10 setzt der Bubble-Schalter die Overlay-Erlaubnis im
  * Shizuku-Modus selbst, statt blind die System-Einstellung zu öffnen:
@@ -125,7 +118,8 @@ public class MainActivity extends Activity {
 
     private static final int SHIZUKU_REQUEST_CODE = 1001;
     private static final int NOTIFICATION_REQUEST_CODE = 1002;
-    private static final int MENU_CHECK_UPDATES = 2001;
+    private static final int MENU_ABOUT = 2001;
+    private static final int MENU_RELEASES = 2002;
     /** Paketkennung der Shizuku-Server-App — unter Porter trägt die
      *  „Porter Compatibility"-Erweiterung dieselbe Kennung. */
     private static final String SERVER_PACKAGE = "moe.shizuku.privileged.api";
@@ -153,22 +147,24 @@ public class MainActivity extends Activity {
     private EditText targetPackageView;
     private Switch fixedTargetSwitch;
     private Switch overlaySwitch;
-    private View updateBanner;
-    private TextView updateText;
-    private String updateUrl = null;
+    /** Zuletzt bekanntes Leseergebnis (erkennt neue Kopien der Blase). */
+    private String lastSeenResult;
+    /** Zeigt das Ausgabefeld gelesenen Text (true) oder eine Meldung? */
+    private boolean outputIsText = false;
+    /** Läuft schon ein Lese-/Fokus-Vorgang? Verhindert Doppelstarts. */
+    private boolean busy = false;
+    /** Nutzer wurde für das Symbol in die Einstellungen geschickt. */
+    private boolean bubbleAfterSettings = false;
+    private final DiagLog.Listener diagListener =
+            () -> runOnUiThread(this::refreshDiagLogView);
     // Seit v1.14: Versionsanzeige, Kopier-Verlauf, Übersetzung.
     private TextView versionLabel;
     private TextView historyTitle;
     private LinearLayout historyList;
-    private Spinner translateTargetSpinner;
-    private View translationBlock;
-    private TextView translationInfo;
-    private TextView translationText;
-    private Button translateButton;
-    /** SharedPreferences-Schlüssel: gewählte Übersetzung-Zielsprache. */
-    private static final String PREF_TRANSLATE_TARGET = "translate_target";
     /** GitHub-Organisationsseite (Fusszeilen-Logo und -Zeile, seit v1.14). */
     private static final String GITHUB_ORG_URL = "https://github.com/hosslabs-ai";
+    private static final String RELEASES_URL =
+            "https://github.com/hosslabs-ai/copy-screen-text/releases";
     private boolean syncingOverlaySwitch = false;
     /** Läuft der Overlay-Grant-Ablauf (v1.11) gerade? Verhindert
      *  Doppelstarts, solange auf Binder/Berechtigung gewartet wird. */
@@ -210,9 +206,6 @@ public class MainActivity extends Activity {
         targetPackageView = findViewById(R.id.targetPackage);
         fixedTargetSwitch = findViewById(R.id.switchFixedTarget);
         overlaySwitch = findViewById(R.id.switchOverlay);
-        updateBanner = findViewById(R.id.updateBanner);
-        updateText = findViewById(R.id.updateText);
-        Button openUpdateButton = findViewById(R.id.btnOpenUpdate);
         Button readButton = findViewById(R.id.btnRead);
         Button retryBinderButton = findViewById(R.id.btnRetryBinder);
         Button openManagerButton = findViewById(R.id.btnOpenManager);
@@ -234,23 +227,17 @@ public class MainActivity extends Activity {
         versionLabel.setText("v" + appVersionName());
         historyTitle = findViewById(R.id.historyTitle);
         historyList = findViewById(R.id.historyList);
-        translateTargetSpinner = findViewById(R.id.translateTarget);
-        translationBlock = findViewById(R.id.translationBlock);
-        translationInfo = findViewById(R.id.translationInfo);
-        translationText = findViewById(R.id.translationText);
-        translateButton = findViewById(R.id.btnTranslate);
-        findViewById(R.id.footerLogo).setOnClickListener(v -> openGitHubOrg());
+        findViewById(R.id.footerLogo).setOnClickListener(v -> openLink(GITHUB_ORG_URL));
         TextView footerGithub = findViewById(R.id.footerGithub);
         footerGithub.setPaintFlags(
                 footerGithub.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-        footerGithub.setOnClickListener(v -> openGitHubOrg());
+        footerGithub.setOnClickListener(v -> openLink(GITHUB_ORG_URL));
         linkifyEngineNames(findViewById(R.id.helpModes));
         linkifyEngineNames(findViewById(R.id.diagHint));
         TextView diagLinks = findViewById(R.id.diagLinks);
         Linkify.addLinks(diagLinks, Linkify.WEB_URLS);
         diagLinks.setMovementMethod(LinkMovementMethod.getInstance());
-        setupTranslateSpinner();
-        translateButton.setOnClickListener(v -> translateOutput());
+        findViewById(R.id.btnTranslate).setOnClickListener(v -> translateOutput());
         refreshHistory();
 
         targetPackageView.setText(loadTargetPackage());
@@ -274,13 +261,13 @@ public class MainActivity extends Activity {
                 (button, checked) -> onOverlaySwitchChanged(checked));
 
         // Letztes Ergebnis (z. B. per schwebendem Symbol gelesen) anzeigen.
-        String last = prefs().getString(ScreenReader.PREF_LAST_RESULT, null);
+        String last = Clips.lastResult(this);
+        lastSeenResult = last;
         if (last != null && !last.isEmpty()) {
-            outputView.setText(last);
+            showOutput(last, true);
         }
 
         readButton.setOnClickListener(v -> readScreenText());
-        openUpdateButton.setOnClickListener(v -> openUpdatePage());
         retryBinderButton.setOnClickListener(v -> retryBinderSearch());
         openManagerButton.setOnClickListener(v -> openServerManager());
         copyDiagButton.setOnClickListener(v -> copyDiagnostics());
@@ -298,89 +285,61 @@ public class MainActivity extends Activity {
         // protokollieren (Version, Gerät, Modus, Binder, Berechtigung,
         // Overlay-Status) — damit auch ein „es geht einfach nicht"
         // ohne weiteren Klick ein auswertbares Protokoll ergibt.
-        DiagLog.setListener(() -> runOnUiThread(this::refreshDiagLogView));
+        DiagLog.setListener(diagListener);
         logStartupState();
         updateStatus();
         maybeAskLanguageFirstStart();
-        // Stille Update-Prüfung beim Start (meldet sich nur, wenn es
-        // wirklich eine neuere Version gibt — und gar nicht, solange
-        // das GitHub-Repo in UpdateChecker noch nicht eingetragen ist).
-        checkForUpdates(false);
     }
 
     // ------------------------------------------------------------------
-    // Update-Prüfung (GitHub-Releases, siehe UpdateChecker)
+    // Menü: „Über CST" und „Neueste Version" (nur ein Link, seit v2.0 —
+    // die App selbst hat keinen Internetzugriff mehr)
     // ------------------------------------------------------------------
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(Menu.NONE, MENU_CHECK_UPDATES, Menu.NONE,
-                R.string.menu_check_updates);
+        menu.add(Menu.NONE, MENU_ABOUT, Menu.NONE, R.string.menu_about);
+        menu.add(Menu.NONE, MENU_RELEASES, Menu.NONE, R.string.menu_releases);
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == MENU_CHECK_UPDATES) {
-            checkForUpdates(true);
+        if (item.getItemId() == MENU_ABOUT) {
+            showAbout();
+            return true;
+        }
+        if (item.getItemId() == MENU_RELEASES) {
+            openLink(RELEASES_URL);
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
     /**
-     * Update-Prüfung anstoßen. Beim Start (manual = false) bleibt sie
-     * still: nur ein verfügbares Update wird als dezenter Hinweis über
-     * dem Fußzeilen-Logo sichtbar. Von Hand (Menüpunkt) gibt es
-     * zusätzlich Rückmeldung per Toast — auch für „kein Update",
-     * „noch nicht eingerichtet" und „fehlgeschlagen".
+     * „Über CST": Erfinder, Entstehungsgeschichte, Lizenz. Der Hinweis
+     * auf den Urheber gehört zu den rechtlichen Hinweisen der App und
+     * muss auch in veränderten Fassungen stehen bleiben (siehe NOTICE.md).
      */
-    private void checkForUpdates(boolean manual) {
-        if (manual) {
-            Toast.makeText(this, R.string.toast_update_checking,
-                    Toast.LENGTH_SHORT).show();
+    private void showAbout() {
+        SpannableString text = new SpannableString(getString(
+                R.string.about_text, appVersionName()));
+        Linkify.addLinks(text, Linkify.WEB_URLS);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setIcon(R.mipmap.ic_launcher)
+                .setTitle(R.string.cst_title)
+                .setMessage(text)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+        View message = dialog.findViewById(android.R.id.message);
+        if (message instanceof TextView) {
+            ((TextView) message).setMovementMethod(
+                    LinkMovementMethod.getInstance());
         }
-        UpdateChecker.check(this, result -> runOnUiThread(() -> {
-            switch (result.status) {
-                case UPDATE_AVAILABLE:
-                    updateUrl = result.url;
-                    updateText.setText(getString(
-                            R.string.update_available, result.latestVersion));
-                    updateBanner.setVisibility(View.VISIBLE);
-                    break;
-                case UP_TO_DATE:
-                    if (manual) {
-                        Toast.makeText(this, R.string.toast_update_none,
-                                Toast.LENGTH_SHORT).show();
-                    }
-                    break;
-                case NOT_CONFIGURED:
-                    if (manual) {
-                        Toast.makeText(this, R.string.toast_update_not_configured,
-                                Toast.LENGTH_LONG).show();
-                    }
-                    break;
-                case FAILED:
-                default:
-                    if (manual) {
-                        Toast.makeText(this, R.string.toast_update_failed,
-                                Toast.LENGTH_SHORT).show();
-                    }
-                    break;
-            }
-        }));
-    }
-
-    /** Schaltfläche im Update-Hinweis: Release-Seite bzw. APK im Browser öffnen. */
-    private void openUpdatePage() {
-        if (updateUrl == null || updateUrl.isEmpty()) {
-            return;
-        }
-        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl)));
     }
 
     // ------------------------------------------------------------------
-    // Seit v1.14: Version, Fusszeilen-Links, Verlauf, Übersetzung
+    // Version, Links, Verlauf, Übersetzung
     // ------------------------------------------------------------------
 
     /** Versionsname der installierten App (für die Anzeige oben rechts). */
@@ -393,11 +352,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Fusszeilen-Logo und GitHub-Zeile öffnen die Organisationsseite. */
-    private void openGitHubOrg() {
+    /** Adresse im Browser des Nutzers öffnen. */
+    private void openLink(String url) {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse(GITHUB_ORG_URL)));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Throwable ignored) {
             // Kein Browser verfügbar — dann passiert einfach nichts.
         }
@@ -432,82 +390,32 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Zielsprachen-Auswahl der Übersetzung füllen und vorbelegen. */
-    private void setupTranslateSpinner() {
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item,
-                Translator.TARGET_LANGUAGE_NAMES);
-        adapter.setDropDownViewResource(
-                android.R.layout.simple_spinner_dropdown_item);
-        translateTargetSpinner.setAdapter(adapter);
-        String saved = prefs().getString(PREF_TRANSLATE_TARGET, null);
-        translateTargetSpinner.setSelection(indexOfTarget(
-                saved != null ? saved : LocaleSupport.effectiveLanguage(this)));
-        translateTargetSpinner.setOnItemSelectedListener(
-                new AdapterView.OnItemSelectedListener() {
-                    @Override
-                    public void onItemSelected(AdapterView<?> parent, View view,
-                                               int position, long id) {
-                        prefs().edit().putString(PREF_TRANSLATE_TARGET,
-                                Translator.TARGET_LANGUAGES[position]).apply();
-                    }
-
-                    @Override
-                    public void onNothingSelected(AdapterView<?> parent) {
-                    }
-                });
-    }
-
-    private int indexOfTarget(String code) {
-        for (int i = 0; i < Translator.TARGET_LANGUAGES.length; i++) {
-            if (Translator.TARGET_LANGUAGES[i].equals(code)) {
-                return i;
-            }
-        }
-        return 0;
-    }
-
-    /**
-     * „Übersetzen": Den Text des Ausgabefelds per ML Kit auf dem
-     * Gerät in die gewählte Zielsprache übersetzen; das Ergebnis
-     * erscheint im Block unter dem Original, mit der erkannten
-     * Ausgangssprache als Kopfzeile. Fehler der Brücke (keine
-     * Play-Dienste, Download gescheitert …) stehen als Meldung im
-     * Ergebnisblock statt als Absturz oder stiller Leere.
-     */
+    /** „Übersetzen": Text an die Übersetzungs-App des Nutzers geben. */
     private void translateOutput() {
-        CharSequence raw = outputView.getText();
-        String text = raw != null ? raw.toString().trim() : "";
+        String text = currentOutputText();
         if (text.isEmpty()) {
             Toast.makeText(this, R.string.translate_no_text,
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        int position = translateTargetSpinner.getSelectedItemPosition();
-        String target = Translator.TARGET_LANGUAGES[
-                Math.max(0, Math.min(position,
-                        Translator.TARGET_LANGUAGES.length - 1))];
-        translationBlock.setVisibility(View.VISIBLE);
-        translationInfo.setText(R.string.translate_working);
-        translationText.setText("");
-        translateButton.setEnabled(false);
-        Translator.get().translate(this, text, target, new Translator.Callback() {
-            @Override
-            public void onSuccess(String detectedSource, String translated) {
-                translationInfo.setText(getString(R.string.translate_detected,
-                        detectedSource.toUpperCase(),
-                        target.toUpperCase()));
-                translationText.setText(translated);
-                translateButton.setEnabled(true);
-            }
+        try {
+            TranslateHandoff.open(this, this, text);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, R.string.translate_no_app,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
 
-            @Override
-            public void onError(String message) {
-                translationInfo.setText("");
-                translationText.setText(message);
-                translateButton.setEnabled(true);
-            }
-        });
+    /** Ausgabefeld setzen; isText = gelesener Text, sonst nur Meldung. */
+    private void showOutput(String text, boolean isText) {
+        outputIsText = isText;
+        outputView.setText(text);
+    }
+
+    /** Gelesener Text im Ausgabefeld; leer, wenn dort eine Meldung steht. */
+    private String currentOutputText() {
+        CharSequence text = outputView.getText();
+        return outputIsText && text != null ? text.toString().trim() : "";
     }
 
     /**
@@ -583,6 +491,11 @@ public class MainActivity extends Activity {
         LocaleSupport.saveLanguage(this, language);
         updateLanguageToggle();
         if (!language.equals(before)) {
+            if (BubbleService.running && Settings.canDrawOverlays(this)) {
+                // Blase neu starten, damit auch ihr Menü die Sprache wechselt.
+                stopService(new Intent(this, BubbleService.class));
+                startForegroundService(new Intent(this, BubbleService.class));
+            }
             // Activity mit neuer Konfiguration neu aufbauen.
             recreate();
         }
@@ -648,10 +561,19 @@ public class MainActivity extends Activity {
         maybeShowOverlayEngineNote();
         // Wurde per schwebendem Symbol gelesen, während die Activity im
         // Hintergrund war, steht das Ergebnis jetzt im Textfeld.
-        String last = prefs().getString(ScreenReader.PREF_LAST_RESULT, null);
-        if (last != null && !last.isEmpty()
-                && !last.contentEquals(outputView.getText())) {
-            outputView.setText(last);
+        String last = Clips.lastResult(this);
+        // Nur wirklich NEUE Ergebnisse zeigen: Bis v1.14 überschrieb hier
+        // der alte Text die Fehlermeldung eines gescheiterten Lesens.
+        if (last != null && !last.isEmpty() && !last.equals(lastSeenResult)) {
+            lastSeenResult = last;
+            showOutput(last, true);
+        }
+        if (bubbleAfterSettings) {
+            bubbleAfterSettings = false;
+            if (Settings.canDrawOverlays(this) && !BubbleService.running) {
+                startBubble();
+                showOverlaySwitch(true);
+            }
         }
         // Verlauf auffrischen (die Blase kann neue Kopien gebracht haben).
         refreshHistory();
@@ -666,7 +588,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        DiagLog.setListener(null);
+        DiagLog.clearListener(diagListener);
         try {
             Shizuku.removeRequestPermissionResultListener(permissionListener);
         } catch (Throwable ignored) {
@@ -690,7 +612,7 @@ public class MainActivity extends Activity {
     }
 
     private void saveTargetPackage(String pkg) {
-        if (pkg != null && !pkg.isEmpty()) {
+        if (pkg != null) {
             prefs().edit().putString(ScreenReader.PREF_TARGET_PACKAGE, pkg).apply();
         }
     }
@@ -725,7 +647,7 @@ public class MainActivity extends Activity {
         }
         // Overlay-AppOp fehlt. Im Bedienungshilfe-Modus gibt es keinen
         // privilegierten Weg — dort bleibt nur die Einstellungsseite.
-        if (ScreenReader.isA11yMode(this)) {
+        if (ScreenReader.effectiveA11yMode(this)) {
             DiagLog.log(this, getString(R.string.log_a11y_fallback));
             requestOverlayViaSettings();
             return;
@@ -747,9 +669,14 @@ public class MainActivity extends Activity {
             boolean granted = runOverlayGrantFlow();
             runOnUiThread(() -> {
                 overlayFlowRunning = false;
+                if (isDestroyed()) {
+                    return;
+                }
                 if (granted) {
                     startBubble();
-                    syncOverlaySwitch();
+                    // Der Dienst startet erst gleich — Schalter direkt
+                    // setzen (bis v1.14 sprang er fälschlich auf „aus").
+                    showOverlaySwitch(true);
                 } else {
                     // Erst hier — alle privilegierten Wege sind oben
                     // dokumentiert gescheitert — darf die
@@ -972,7 +899,8 @@ public class MainActivity extends Activity {
     /** Zustands-Satz fürs Protokoll: Modus, Binder, Berechtigung, Overlay. */
     private String stateLogLine() {
         return getString(R.string.log_state_line,
-                ScreenReader.isA11yMode(this) ? "a11y" : "shizuku",
+                (ScreenReader.isA11yMode(this) ? "a11y" : "shizuku") + "/"
+                        + (ScreenReader.effectiveA11yMode(this) ? "a11y" : "shizuku"),
                 String.valueOf(pingBinderSafe()),
                 String.valueOf(permissionGrantedSafe()),
                 String.valueOf(Settings.canDrawOverlays(this)));
@@ -1015,7 +943,12 @@ public class MainActivity extends Activity {
                 Toast.LENGTH_LONG).show();
         Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName()));
-        startActivity(intent);
+        try {
+            startActivity(intent);
+            bubbleAfterSettings = true;
+        } catch (RuntimeException e) {
+            DiagLog.log(this, "Einstellungsseite nicht verfügbar: " + e);
+        }
     }
 
     /**
@@ -1024,7 +957,7 @@ public class MainActivity extends Activity {
      * checkSelfPermission; im Bedienungshilfe-Modus deren Aktivität).
      */
     private String engineStatusText() {
-        if (ScreenReader.isA11yMode(this)) {
+        if (ScreenReader.effectiveA11yMode(this)) {
             return getString(R.string.engine_status_a11y,
                     getString(A11yReaderService.isActive()
                             ? R.string.state_active : R.string.state_inactive));
@@ -1075,9 +1008,13 @@ public class MainActivity extends Activity {
     }
 
     private void syncOverlaySwitch() {
+        showOverlaySwitch(BubbleService.running && Settings.canDrawOverlays(this));
+    }
+
+    /** Schalter setzen, ohne den Schalt-Vorgang auszulösen. */
+    private void showOverlaySwitch(boolean on) {
         syncingOverlaySwitch = true;
-        overlaySwitch.setChecked(
-                BubbleService.running && Settings.canDrawOverlays(this));
+        overlaySwitch.setChecked(on);
         syncingOverlaySwitch = false;
     }
 
@@ -1108,21 +1045,27 @@ public class MainActivity extends Activity {
         // Tipp darauf öffnete sofort ACTION_ACCESSIBILITY_SETTINGS).
         enableA11yButton.setVisibility(ScreenReader.isA11yMode(this)
                 ? View.VISIBLE : View.GONE);
-        if (ScreenReader.isA11yMode(this)) {
+        if (ScreenReader.effectiveA11yMode(this)) {
             statusView.setText(A11yReaderService.isActive()
                     ? R.string.status_a11y_active
                     : R.string.status_a11y_inactive);
             return;
         }
-        if (!Shizuku.pingBinder()) {
+        if (!pingBinderSafe()) {
             statusView.setText(R.string.status_shizuku_not_running);
             return;
         }
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+        if (permissionGrantedSafe()) {
             statusView.setText(R.string.status_shizuku_connected);
             return;
         }
-        if (Shizuku.shouldShowRequestPermissionRationale()) {
+        boolean denied = false;
+        try {
+            denied = Shizuku.shouldShowRequestPermissionRationale();
+        } catch (Throwable ignored) {
+            // Dienst brach gerade weg — nicht abstürzen.
+        }
+        if (denied) {
             statusView.setText(R.string.status_permission_denied);
             return;
         }
@@ -1253,25 +1196,25 @@ public class MainActivity extends Activity {
 
     /** Ist die Engine des gewählten Lese-Modus einsatzbereit? */
     private boolean checkEngineReady() {
-        if (ScreenReader.isA11yMode(this)) {
-            if (!A11yReaderService.isActive()) {
-                outputView.setText(R.string.error_a11y_not_active_output);
-                updateStatus();
-                return false;
-            }
+        if (ScreenReader.isEngineReady(this)) {
             return true;
+        }
+        if (ScreenReader.isA11yMode(this)) {
+            showOutput(getString(R.string.error_a11y_not_active_output), false);
+            updateStatus();
+            return false;
         }
         return checkShizukuReady();
     }
 
     private boolean checkShizukuReady() {
-        if (!Shizuku.pingBinder()) {
-            outputView.setText(R.string.error_shizuku_not_running_output);
+        if (!pingBinderSafe()) {
+            showOutput(getString(R.string.error_shizuku_not_running_output), false);
             updateStatus();
             return false;
         }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            outputView.setText(R.string.error_shizuku_no_permission_output);
+        if (!permissionGrantedSafe()) {
+            showOutput(getString(R.string.error_shizuku_no_permission_output), false);
             updateStatus();
             return false;
         }
@@ -1283,9 +1226,10 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void adoptFocus() {
-        if (!checkEngineReady()) {
+        if (busy || !checkEngineReady()) {
             return;
         }
+        busy = true;
         setStatus(getString(R.string.adopt_status_prompt));
         executor.execute(() -> {
             long deadline = System.currentTimeMillis() + ADOPT_TIMEOUT_MS;
@@ -1300,6 +1244,7 @@ public class MainActivity extends Activity {
             }
             final String adopted = found;
             runOnUiThread(() -> {
+                busy = false;
                 if (adopted != null) {
                     targetPackageView.setText(adopted);
                     saveTargetPackage(adopted);
@@ -1317,9 +1262,10 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void readScreenText() {
-        if (!checkEngineReady()) {
+        if (busy || !checkEngineReady()) {
             return;
         }
+        busy = true;
         if (fixedTargetSwitch.isChecked() && currentTargetPackageInput().isEmpty()) {
             Toast.makeText(this, R.string.toast_fixed_target_empty,
                     Toast.LENGTH_SHORT).show();
@@ -1335,7 +1281,7 @@ public class MainActivity extends Activity {
     private void readWithFixedTarget(String target) {
         saveTargetPackage(target);
         setStatus(getString(R.string.status_wait_fixed, target));
-        outputView.setText(getString(R.string.output_wait_fixed, target));
+        showOutput(getString(R.string.output_wait_fixed, target), false);
         executor.execute(() -> {
             ScreenReader.ReadResult result;
             long deadline = System.currentTimeMillis() + READ_TIMEOUT_MS;
@@ -1364,7 +1310,7 @@ public class MainActivity extends Activity {
      */
     private void readAuto() {
         setStatus(getString(R.string.status_auto_prompt));
-        outputView.setText(R.string.output_wait_auto);
+        showOutput(getString(R.string.output_wait_auto), false);
         executor.execute(() -> {
             ScreenReader.ReadResult result;
             long deadline = System.currentTimeMillis() + READ_TIMEOUT_MS;
@@ -1389,14 +1335,18 @@ public class MainActivity extends Activity {
 
     private void showReadResult(ScreenReader.ReadResult result) {
         runOnUiThread(() -> {
+            busy = false;
             if (result.text != null) {
-                outputView.setText(result.text);
+                lastSeenResult = result.text;
+                showOutput(result.text, true);
                 Clips.copyScreenText(this, result.text, true);
                 refreshHistory();
                 statusView.setText(
                         getString(R.string.status_read_note_copied, result.note));
             } else {
-                outputView.setText(result.error);
+                showOutput(result.error, false);
+                // Nicht bei „Bitte jetzt antippen …" stehen bleiben.
+                updateStatus();
             }
         });
     }
@@ -1413,27 +1363,27 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void copyOutput() {
-        CharSequence text = outputView.getText();
-        if (text == null || text.length() == 0) {
+        String text = currentOutputText();
+        if (text.isEmpty()) {
             Toast.makeText(this, R.string.toast_nothing_to_copy,
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        Clips.copyScreenText(this, text.toString(), false);
+        Clips.copyScreenText(this, text, false);
         refreshHistory();
         Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show();
     }
 
     private void shareOutput() {
-        CharSequence text = outputView.getText();
-        if (text == null || text.length() == 0) {
+        String text = currentOutputText();
+        if (text.isEmpty()) {
             Toast.makeText(this, R.string.toast_nothing_to_share,
                     Toast.LENGTH_SHORT).show();
             return;
         }
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TEXT, text.toString());
+        intent.putExtra(Intent.EXTRA_TEXT, text);
         startActivity(Intent.createChooser(intent, getString(R.string.share_chooser_title)));
     }
 }

@@ -7,7 +7,7 @@
 #   3. Rauchtest im Android-Emulator: App installieren, starten,
 #      prüfen, dass sie nicht abstürzt
 # Bei einem Versions-Tag (z. B. v1.15): zusätzlich GitHub-Release mit
-# der APK — darauf schaut die Update-Prüfung in der App.
+# der APK.
 name: Build & Test
 
 on:
@@ -47,6 +47,9 @@ jobs:
             echo "::warning::Kein Signaturschlüssel hinterlegt – APK wird mit Wegwerf-Debug-Schlüssel signiert (Updates über alte Installation gehen dann nicht)."
           fi
 
+      - name: Hoss-Optik und feste Regeln prüfen
+        run: python3 tools/hoss_check.py
+
       - name: Unit-Tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
@@ -60,6 +63,14 @@ jobs:
           VERSION=$(grep -oP "versionName '\K[^']+" app/build.gradle)
           cp app/build/outputs/apk/debug/app-debug.apk "CopyScreenText-v${VERSION}.apk"
           sha256sum CopyScreenText-v*.apk
+
+      - name: Kein Internetzugriff in der fertigen App
+        run: |
+          tool=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$tool" dump permissions CopyScreenText-v*.apk | tee rechte.txt
+          if grep -q "android.permission.INTERNET" rechte.txt; then
+            echo "::error::Die App hat Internetzugriff"; exit 1
+          fi
 
       - name: Testberichte hochladen
         if: always()
@@ -112,8 +123,7 @@ jobs:
   release:
     # Echte Version: bei Tag vX.Y. Test-Version: bei jedem Push auf einen
     # Zweig ausser main — dann gibt es eine Vorab-Version „test-<zweig>"
-    # mit festem Download-Link, die bei jedem Push ersetzt wird. Die
-    # Update-Prüfung der App ignoriert Vorab-Versionen.
+    # mit festem Download-Link, die bei jedem Push ersetzt wird.
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'))
     needs: [build, emulator]
     runs-on: ubuntu-latest

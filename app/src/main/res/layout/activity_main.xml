@@ -79,7 +79,7 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <!-- Versionsanzeige oben rechts (seit v1.14, Wunsch Joachim:
+            <!-- Versionsanzeige oben rechts (seit v1.14:
                  sichtbar auf der Titelseite statt nur im Diagnose-
                  Protokoll; der Text wird per Code aus der installierten
                  Version gesetzt, damit er nie veraltet) -->
@@ -354,66 +354,16 @@
             android:text="" />
     </ScrollView>
 
-    <!-- Übersetzung (seit v1.14): Zielsprache wählen, Text aus dem
-         Ausgabefeld per ML Kit auf dem Gerät übersetzen; das Ergebnis
-         erscheint unter dem Original. -->
-    <LinearLayout
+    <!-- Übersetzen (seit v2.0): gibt den Text an eine Übersetzungs-App
+         weiter, die der Nutzer selbst installiert hat. -->
+    <Button
+        android:id="@+id/btnTranslate"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingTop="10dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/translate_target_label"
-            android:textSize="14sp" />
-
-        <Spinner
-            android:id="@+id/translateTarget"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1" />
-
-        <Button
-            android:id="@+id/btnTranslate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:backgroundTint="@color/accent_coral"
-            android:textColor="@color/on_accent"
-            android:text="@string/translate_btn" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/translationBlock"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:background="@drawable/block_background"
-        android:padding="10dp"
         android:layout_marginTop="8dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/translationInfo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textSize="12sp"
-            android:textColor="?android:attr/textColorSecondary" />
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="150dp">
-
-            <TextView
-                android:id="@+id/translationText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textIsSelectable="true"
-                android:textSize="14sp" />
-        </ScrollView>
-    </LinearLayout>
+        android:backgroundTint="@color/accent_coral"
+        android:textColor="@color/on_accent"
+        android:text="@string/translate_btn" />
 
     <!-- Kopier-Verlauf (seit v1.14): die letzten vier Kopien, jeder
          Eintrag in sich scrollbar; Antippen kopiert erneut. Die
@@ -436,35 +386,6 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:visibility="gone" />
-
-    <!-- Update-Hinweis (nur sichtbar, wenn UpdateChecker eine neuere
-         Version meldet; sonst GONE und komplett still) -->
-    <LinearLayout
-        android:id="@+id/updateBanner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@drawable/block_background"
-        android:padding="10dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/updateText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textSize="14sp" />
-
-        <Button
-            android:id="@+id/btnOpenUpdate"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:backgroundTint="@color/accent_coral"
-            android:textColor="@color/on_accent"
-            android:text="@string/update_btn_open" />
-    </LinearLayout>
 
     <!-- Hoss-Labs-Logo als Fußzeile (seit v1.9 das quadratische
          Leder-Logo statt des alten Querformats — deshalb groesser).

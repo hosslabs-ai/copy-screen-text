@@ -64,6 +64,10 @@ public class SelectionOverlayView extends View {
     private int originX;
     private int originY;
     private OnPickListener pickListener;
+    /** Wischen oder Tipp ins Leere: Auswahl beenden (seit v2.0). */
+    private Runnable dismissListener;
+    private float downX;
+    private float downY;
     private OnToggleListener toggleListener;
 
     public SelectionOverlayView(Context context) {
@@ -116,6 +120,10 @@ public class SelectionOverlayView extends View {
             elements.addAll(newElements);
         }
         invalidate();
+    }
+
+    public void setOnDismissListener(Runnable listener) {
+        this.dismissListener = listener;
     }
 
     public void setOnPickListener(OnPickListener listener) {
@@ -178,7 +186,17 @@ public class SelectionOverlayView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            downX = event.getX();
+            downY = event.getY();
+        }
         if (event.getAction() == MotionEvent.ACTION_UP) {
+            float slop = 24 * getResources().getDisplayMetrics().density;
+            if (Math.abs(event.getX() - downX) > slop
+                    || Math.abs(event.getY() - downY) > slop) {
+                dismissIfNothingCollected();
+                return true;
+            }
             refreshOrigin();
             // Berührung kommt in Fenster-Koordinaten; für den Vergleich
             // mit den Element-Grenzen in Bildschirm-Koordinaten umrechnen.
@@ -213,10 +231,19 @@ public class SelectionOverlayView extends View {
                 } else if (pickListener != null) {
                     pickListener.onPick(best);
                 }
+            } else {
+                dismissIfNothingCollected();
             }
         }
         // Jede Berührung verbrauchen: Nichts fällt auf die App darunter
         // durch, solange der Auswahlmodus aktiv ist.
         return true;
+    }
+
+    /** Bereits Gesammeltes geht durch ein Verwischen nicht verloren. */
+    private void dismissIfNothingCollected() {
+        if (dismissListener != null && picked.isEmpty()) {
+            dismissListener.run();
+        }
     }
 }
