@@ -447,7 +447,17 @@ public class BubbleService extends Service {
                     return;
                 }
                 ScreenReader.ReadResult result = ScreenReader.readText(ui, target);
-                if (result.text != null) {
+                List<ScreenReader.TextElement> picture = null;
+                try {
+                    picture = pictureIfBetter(ui, result.text, screenArea());
+                } catch (OcrReader.OcrException e) {
+                    toastLong(ui.getString(e.messageRes));
+                    return;
+                }
+                if (picture != null) {
+                    copyToClipboard(ui, joinTexts(picture));
+                    toastLong(ui.getString(R.string.ocr_copied));
+                } else if (result.text != null) {
                     copyToClipboard(ui, result.text);
                     toast(ui.getResources().getQuantityString(
                             R.plurals.bubble_lines_copied,
@@ -657,6 +667,21 @@ public class BubbleService extends Service {
                 }
                 ScreenReader.ElementsResult result =
                         ScreenReader.readElements(ui, target);
+                boolean picture = false;
+                try {
+                    List<ScreenReader.TextElement> lines = pictureIfBetter(ui,
+                            result.elements == null ? null : joinTexts(result.elements),
+                            screenArea());
+                    if (lines != null) {
+                        picture = true;
+                        result = ScreenReader.ElementsResult.success(lines, screenArea(),
+                                result.sourcePackage != null
+                                        ? result.sourcePackage : target);
+                    }
+                } catch (OcrReader.OcrException e) {
+                    toastLong(ui.getString(e.messageRes));
+                    return;
+                }
                 if (result.elements == null) {
                     toastLong(ui.getString(R.string.toast_bubble_text_prefix,
                             firstLine(ui, result.error)));
@@ -681,9 +706,14 @@ public class BubbleService extends Service {
                         ScreenReader.PREF_USE_FIXED_TARGET, false)
                         && prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "") != null
                         && !prefs.getString(ScreenReader.PREF_TARGET_PACKAGE, "").isEmpty();
+                boolean pictureUsed = picture;
                 mainHandler.post(() -> {
                     if (destroyed) {
                         return;
+                    }
+                    fromPicture = pictureUsed;
+                    if (pictureUsed) {
+                        toastLong(ui.getString(R.string.ocr_note));
                     }
                     sessionSourcePackage = sourcePackage;
                     sessionFixedTarget = fixedTargetActive;
@@ -705,6 +735,107 @@ public class BubbleService extends Service {
                 reading = false;
             }
         });
+    }
+
+    // ------------------------------------------------------------------
+    // Zweiter Weg: vom Bild lesen (seit v2.1)
+    // ------------------------------------------------------------------
+
+    /** Stammt die laufende Auswahl vom Bild? Dann am Ende darauf hinweisen. */
+    private volatile boolean fromPicture = false;
+
+    /** Ganzer Bildschirm unterhalb der Statusleiste. */
+    private Rect screenArea() {
+        DisplayMetrics real = new DisplayMetrics();
+        windowManager.getDefaultDisplay().getRealMetrics(real);
+        return new Rect(0, statusBarHeightPx(), real.widthPixels, real.heightPixels);
+    }
+
+    /** Eigene Fenster kurz ausblenden, aufnehmen, erkennen. Nur auf dem Executor. */
+    private List<ScreenReader.TextElement> readPicture(Context ui, Rect area)
+            throws OcrReader.OcrException {
+        View[] hidden = {bubbleView, selectionView};
+        int[] before = new int[hidden.length];
+        runOnMain(() -> {
+            for (int i = 0; i < hidden.length; i++) {
+                if (hidden[i] != null) {
+                    before[i] = hidden[i].getVisibility();
+                    hidden[i].setVisibility(View.INVISIBLE);
+                }
+            }
+        });
+        android.graphics.Bitmap screen;
+        try {
+            sleepQuiet(350);
+            screen = OcrReader.capture(this);
+        } finally {
+            runOnMain(() -> {
+                for (int i = 0; i < hidden.length; i++) {
+                    if (hidden[i] != null && hidden[i].getVisibility() != before[i]) {
+                        hidden[i].setVisibility(before[i]);
+                    }
+                }
+            });
+        }
+        long start = SystemClock.uptimeMillis();
+        List<ScreenReader.TextElement> lines =
+                OcrReader.recognize(ui, screen, area);
+        DiagLog.log(this, "Vom Bild gelesen: Zeilen=" + lines.size() + " Dauer="
+                + (SystemClock.uptimeMillis() - start) + " ms Ausschnitt="
+                + area.toShortString());
+        return lines;
+    }
+
+    private void runOnMain(Runnable action) {
+        java.util.concurrent.CountDownLatch done =
+                new java.util.concurrent.CountDownLatch(1);
+        mainHandler.post(() -> {
+            try {
+                action.run();
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(2, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Weg 2, falls Weg 1 nichts Brauchbares geliefert hat. Liefert die
+     * Zeilen vom Bild oder null, wenn der echte Text besser ist.
+     */
+    private List<ScreenReader.TextElement> pictureIfBetter(
+            Context ui, String realText, Rect area) throws OcrReader.OcrException {
+        int letters = TextLogic.letterCount(realText);
+        float density = getResources().getDisplayMetrics().density;
+        float areaDp2 = area.width() / density * (area.height() / density);
+        if (!TextLogic.isSparse(letters, areaDp2)) {
+            return null;
+        }
+        try {
+            List<ScreenReader.TextElement> lines = readPicture(ui, area);
+            return TextLogic.pictureWins(letters, TextLogic.letterCount(joinTexts(lines)))
+                    ? lines : null;
+        } catch (OcrReader.OcrException e) {
+            if (letters == 0) {
+                throw e;
+            }
+            return null;
+        }
+    }
+
+    private static String joinTexts(List<ScreenReader.TextElement> elements) {
+        StringBuilder sb = new StringBuilder();
+        for (ScreenReader.TextElement element : elements) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(element.text);
+        }
+        return sb.toString();
     }
 
     /** Ergebnis des Lesens, das neben dem schon sichtbaren Rahmen läuft. */
@@ -733,6 +864,7 @@ public class BubbleService extends Service {
         sessionFixedTarget = prefs.getBoolean(ScreenReader.PREF_USE_FIXED_TARGET, false)
                 && fixed != null && !fixed.isEmpty();
         chatMode = false;
+        fromPicture = false;
         FrameRead read = new FrameRead();
         reading = true;
         executor.execute(() -> {
@@ -949,14 +1081,6 @@ public class BubbleService extends Service {
             executor.execute(() -> {
                 List<ScreenReader.TextElement> snapshot = read.elements;
                 String readPackage = read.sourcePackage;
-                if (snapshot == null) {
-                    mainHandler.post(() -> {
-                        toastLong(read.error != null ? read.error
-                                : ui.getString(R.string.toast_no_elements));
-                        closeSelection();
-                    });
-                    return;
-                }
                 if (!fixedTarget && readPackage != null) {
                     String nowPackage = null;
                     try {
@@ -975,10 +1099,29 @@ public class BubbleService extends Service {
                     }
                 }
                 List<ScreenReader.TextElement> inside = new ArrayList<>();
-                for (ScreenReader.TextElement element : snapshot) {
+                for (ScreenReader.TextElement element : snapshot == null
+                        ? new ArrayList<ScreenReader.TextElement>() : snapshot) {
                     if (element.hasBounds() && Rect.intersects(element.bounds, frame)) {
                         inside.add(element);
                     }
+                }
+                try {
+                    List<ScreenReader.TextElement> picture =
+                            pictureIfBetter(ui, joinTexts(inside), frame);
+                    if (picture != null) {
+                        String seen = joinTexts(picture);
+                        mainHandler.post(() -> {
+                            fromPicture = true;
+                            copyAndClose(ui, seen);
+                        });
+                        return;
+                    }
+                } catch (OcrReader.OcrException e) {
+                    mainHandler.post(() -> {
+                        toastLong(ui.getString(e.messageRes));
+                        closeSelection();
+                    });
+                    return;
                 }
                 if (inside.isEmpty()) {
                     mainHandler.post(() -> {
@@ -1590,6 +1733,19 @@ public class BubbleService extends Service {
         if (stitchRunning) {
             return;
         }
+        if (fromPicture) {
+            Rect area = screenArea();
+            area.bottom -= Math.round(72 * getResources().getDisplayMetrics().density);
+            if (!everything && startIndex < session.size()
+                    && session.get(startIndex).hasBounds()) {
+                area.top = Math.min(session.get(startIndex).bounds.top,
+                        area.centerY());
+            }
+            FrameRead read = new FrameRead();
+            read.sourcePackage = sessionSourcePackage;
+            runFrameStitch(read, area);
+            return;
+        }
         stitchStop = false;
         stitchRunning = true;
         showStitchProgress();
@@ -1826,7 +1982,16 @@ public class BubbleService extends Service {
                 if (page == null) {
                     page = read.elements;
                 }
-                if (page == null) {
+                List<ScreenReader.TextElement> picture = fromPicture
+                        ? readPicture(ui, frame)
+                        : pictureIfBetter(ui, page == null ? null : String.join("\n",
+                                frameTexts(page, frame, true, true)), frame);
+                if (picture != null) {
+                    fromPicture = true;
+                    boolean[] state = scrollPicture(ui, frame, picture, collected);
+                    finished = state[0];
+                    gap = state[1];
+                } else if (page == null) {
                     failure = read.error != null ? read.error
                             : ui.getString(R.string.toast_no_elements);
                 } else {
@@ -1864,6 +2029,8 @@ public class BubbleService extends Service {
                     TextLogic.mergeAppend(collected,
                             frameTexts(page, frame, false, true), MAX_FRAME_ELEMENTS);
                 }
+            } catch (OcrReader.OcrException e) {
+                failure = ui.getString(e.messageRes);
             } catch (Throwable t) {
                 failure = ui.getString(R.string.toast_bubble_error, t.getMessage());
             }
@@ -1887,6 +2054,93 @@ public class BubbleService extends Service {
                 }
             });
         });
+    }
+
+    /**
+     * Rahmen-Scrollen vom Bild: Weil einzelne Zeilen von Aufnahme zu
+     * Aufnahme leicht anders gelesen werden können, wird nicht der Text
+     * verglichen, sondern gemessen, wie weit die Seite gewandert ist;
+     * übernommen wird, was unterhalb des schon Gelesenen liegt.
+     * Liefert {Ende erreicht, mögliche Lücke}.
+     */
+    private boolean[] scrollPicture(Context ui, Rect frame,
+                                    List<ScreenReader.TextElement> first,
+                                    List<String> collected)
+            throws OcrReader.OcrException {
+        List<ScreenReader.TextElement> page = first;
+        boolean gap = false;
+        int emptySteps = 0;
+        int margin = Math.round(4 * getResources().getDisplayMetrics().density);
+        int doneUntil = frame.top;
+        for (ScreenReader.TextElement line : page) {
+            // Am unteren Rand angeschnitten? Kommt beim nächsten Schritt ganz.
+            if (line.bounds.bottom < frame.bottom - margin) {
+                collected.add(line.text);
+                doneUntil = Math.max(doneUntil, line.bounds.bottom);
+            }
+        }
+        boolean finished = false;
+        for (int step = 0; step < MAX_FRAME_STEPS && !stitchStop
+                && collected.size() < MAX_FRAME_ELEMENTS; step++) {
+            updateStitchProgress(collected.size());
+            if (!ScreenReader.dragFrame(this, frame)) {
+                break;
+            }
+            sleepQuiet(STITCH_SETTLE_MS);
+            if (!sessionFixedTarget && sessionSourcePackage != null
+                    && !ScreenReader.isForeground(this, sessionSourcePackage)) {
+                break;
+            }
+            List<ScreenReader.TextElement> next = readPicture(ui, frame);
+            Integer shift = TextLogic.scrollShift(texts(page), boxes(page),
+                    texts(next), boxes(next));
+            page = next;
+            if (shift == null) {
+                gap = true;
+                doneUntil = frame.top;
+            } else {
+                doneUntil -= shift;
+            }
+            if (shift != null && shift <= margin) {
+                if (++emptySteps >= 2) {
+                    finished = true;
+                    break;
+                }
+                continue;
+            }
+            emptySteps = 0;
+            int limit = doneUntil;
+            for (ScreenReader.TextElement line : page) {
+                if (line.bounds.centerY() > limit
+                        && line.bounds.bottom < frame.bottom - margin) {
+                    collected.add(line.text);
+                    doneUntil = Math.max(doneUntil, line.bounds.bottom);
+                }
+            }
+        }
+        int limit = doneUntil;
+        for (ScreenReader.TextElement line : page) {
+            if (line.bounds.centerY() > limit) {
+                collected.add(line.text);
+            }
+        }
+        return new boolean[]{finished, gap};
+    }
+
+    private static List<String> texts(List<ScreenReader.TextElement> lines) {
+        List<String> result = new ArrayList<>();
+        for (ScreenReader.TextElement line : lines) {
+            result.add(line.text);
+        }
+        return result;
+    }
+
+    private static List<int[]> boxes(List<ScreenReader.TextElement> lines) {
+        List<int[]> result = new ArrayList<>();
+        for (ScreenReader.TextElement line : lines) {
+            result.add(ScreenReader.boxOf(line));
+        }
+        return result;
     }
 
     private static List<String> frameTexts(List<ScreenReader.TextElement> page,
@@ -2000,8 +2254,14 @@ public class BubbleService extends Service {
             shown = shown.substring(0, 80) + "…";
         }
         String message = ui.getString(R.string.toast_piece_copied, shown);
+        boolean picture = fromPicture;
+        fromPicture = false;
         Runnable finish = () -> {
-            toast(message);
+            if (picture) {
+                toastLong(ui.getString(R.string.ocr_copied));
+            } else {
+                toast(message);
+            }
             closeSelection();
         };
         try {

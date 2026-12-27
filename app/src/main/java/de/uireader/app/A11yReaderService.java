@@ -4,8 +4,10 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
 import android.accessibilityservice.GestureDescription;
+import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -630,5 +632,46 @@ public class A11yReaderService extends AccessibilityService {
             Thread.currentThread().interrupt();
             return false;
         }
+    }
+
+    /** Bildschirm-Aufnahme (ab Android 11); null, wenn nicht möglich. */
+    static Bitmap screenshot() {
+        A11yReaderService service = instance;
+        if (service == null || Build.VERSION.SDK_INT < 30) {
+            return null;
+        }
+        CountDownLatch done = new CountDownLatch(1);
+        Bitmap[] result = {null};
+        try {
+            service.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, Runnable::run,
+                    new TakeScreenshotCallback() {
+                        @Override
+                        public void onSuccess(ScreenshotResult shot) {
+                            try (android.hardware.HardwareBuffer buffer =
+                                         shot.getHardwareBuffer()) {
+                                Bitmap hardware = Bitmap.wrapHardwareBuffer(
+                                        buffer, shot.getColorSpace());
+                                if (hardware != null) {
+                                    result[0] = hardware.copy(
+                                            Bitmap.Config.ARGB_8888, false);
+                                }
+                            } finally {
+                                done.countDown();
+                            }
+                        }
+
+                        @Override
+                        public void onFailure(int errorCode) {
+                            DiagLog.log(service, "Aufnahme abgelehnt: " + errorCode);
+                            done.countDown();
+                        }
+                    });
+            done.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            DiagLog.log(service, "Aufnahme nicht möglich: " + e);
+        }
+        return result[0];
     }
 }

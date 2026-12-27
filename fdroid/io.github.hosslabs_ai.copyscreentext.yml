@@ -14,14 +14,14 @@ RepoType: git
 Repo: https://github.com/hosslabs-ai/copy-screen-text.git
 
 Builds:
-  - versionName: '2.0.3'
-    versionCode: 23
-    commit: v2.0.3
+  - versionName: '2.1'
+    versionCode: 24
+    commit: v2.1
     subdir: app
     gradle:
       - yes
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '2.0.3'
-CurrentVersionCode: 23
+CurrentVersion: '2.1'
+CurrentVersionCode: 24

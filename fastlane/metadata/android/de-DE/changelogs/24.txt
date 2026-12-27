@@ -6,3 +6,4 @@
 • Neu: Chats übersetzen und die Antwort gleich einfügen
 • Viele weitere Fehler behoben
 • Rahmen ziehen und bis zum Ende scrollen
+• Liest Text auch vom Bild, z. B. in PDFs

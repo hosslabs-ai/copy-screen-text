@@ -6,3 +6,4 @@
 • New: translate chats and insert your answer directly
 • Many more bug fixes
 • Draw a frame and scroll to the end
+• Also reads text from pictures, e.g. in PDFs

@@ -46,7 +46,8 @@ for lang, table in (("EN", en), ("DE", de)):
 if "android.permission.INTERNET" in read("app/src/main/AndroidManifest.xml"):
     errors.append("Internetzugriff ist wieder im Manifest")
 for line in read("app/build.gradle").splitlines():
-    if re.search(r"^\s*implementation\b", line) and "dev.rikka.shizuku" not in line:
+    if re.search(r"^\s*implementation\b", line) and not any(
+            ok in line for ok in ("dev.rikka.shizuku", "cz.adaptech.tesseract4android")):
         errors.append("Neuer Baustein, erst auf freie Lizenz prüfen: " + line.strip())
 
 if errors:

@@ -24,6 +24,11 @@ These terms do not oblige anyone to keep the look of the app.
 
 ## Third-party components
 
+Tesseract4Android with Tesseract and Leptonica, and the language data
+(`app/src/main/assets/tessdata`, from tessdata_fast), mainly Apache-2.0,
+https://github.com/adaptech-cz/Tesseract4Android,
+https://github.com/tesseract-ocr/tessdata_fast
+
 Interface files of Offline Translator (`app/src/main/aidl/dev/davidv/translator`),
 Copyright (C) 2025 dic1911, GPL-3.0-or-later OR MIT,
 https://github.com/DavidVentura/offline-translator

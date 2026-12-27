@@ -164,6 +164,74 @@ public final class TextLogic {
     }
 
     // ------------------------------------------------------------------
+    // Lesen vom Bild (seit v2.1)
+    // ------------------------------------------------------------------
+
+    /** Zahl der Buchstaben und Ziffern. */
+    public static int letterCount(String text) {
+        int count = 0;
+        for (int i = 0; text != null && i < text.length(); i++) {
+            if (Character.isLetterOrDigit(text.charAt(i))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Ist der echte Text so dünn, dass sich ein Blick aufs Bild lohnt?
+     * PDF-Anzeiger liefern oft nur „Seite 1" für eine volle Seite.
+     */
+    public static boolean isSparse(int letters, float areaDp2) {
+        return letters == 0 || areaDp2 / letters > 2500;
+    }
+
+    /** Das Bild gewinnt nur, wenn es deutlich mehr hergibt als der echte Text. */
+    public static boolean pictureWins(int textLetters, int pictureLetters) {
+        return pictureLetters >= Math.max(1, 3 * textLetters);
+    }
+
+    /**
+     * Um wie viele Pixel ist die Seite nach oben gewandert? Abstimmung
+     * über alle gleich gelesenen Zeilen; einzelne Lesefehler stören
+     * nicht. Zeilen, die oft vorkommen („5,00 EUR"), zählen wenig, weil
+     * sie auch an falscher Stelle zusammenpassen. Kästen {links, oben, rechts, unten}. null = nichts
+     * Gemeinsames gefunden.
+     */
+    public static Integer scrollShift(List<String> before, List<int[]> beforeBoxes,
+                                      List<String> after, List<int[]> afterBoxes) {
+        List<Integer> votes = new ArrayList<>();
+        List<Double> weights = new ArrayList<>();
+        for (int i = 0; i < before.size(); i++) {
+            for (int j = 0; j < after.size(); j++) {
+                if (before.get(i).length() >= 3 && before.get(i).equals(after.get(j))) {
+                    int shift = beforeBoxes.get(i)[1] - afterBoxes.get(j)[1];
+                    if (shift >= -8) {
+                        votes.add(shift);
+                        weights.add(1.0 / (java.util.Collections.frequency(before, before.get(i))
+                                * java.util.Collections.frequency(after, before.get(i))));
+                    }
+                }
+            }
+        }
+        Integer best = null;
+        double bestCount = 0;
+        for (int candidate : votes) {
+            double count = 0;
+            for (int k = 0; k < votes.size(); k++) {
+                if (Math.abs(votes.get(k) - candidate) <= 8) {
+                    count += weights.get(k);
+                }
+            }
+            if (count > bestCount) {
+                bestCount = count;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------
     // Vordergrund-Fenster
     // ------------------------------------------------------------------
 

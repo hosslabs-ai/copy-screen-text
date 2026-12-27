@@ -220,4 +220,10 @@
     <string name="btn_clear_history">Liste leeren</string>
     <string name="toast_history_cleared">Liste geleert.</string>
     <string name="frame_scroll">Scrollen ↓</string>
+    <!-- Vom Bild lesen (seit v2.1) -->
+    <string name="ocr_copied">Vom Bild gelesen und kopiert. Zahlen bitte prüfen.</string>
+    <string name="ocr_note">Diese App gibt keinen echten Text heraus. CST liest vom Bild, Zahlen bitte prüfen.</string>
+    <string name="ocr_locked">Hier geht es nicht: Die App gibt keinen Text heraus und sperrt Bildschirmfotos.</string>
+    <string name="ocr_no_picture">Der Text liegt hier nur als Bild vor, und CST durfte keine Aufnahme machen.</string>
+    <string name="ocr_failed">Das Lesen vom Bild hat nicht geklappt.</string>
 </resources>

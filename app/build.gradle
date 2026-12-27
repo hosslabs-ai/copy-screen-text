@@ -14,8 +14,11 @@ android {
         applicationId 'io.github.hosslabs_ai.copyscreentext'
         minSdk 29
         targetSdk 34
-        versionCode 23
-        versionName '2.0.3'
+        versionCode 24
+        versionName '2.1'
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
     }
 
     signingConfigs {
@@ -65,7 +68,9 @@ android {
 }
 
 dependencies {
-    // Einzige Abhängigkeit im Programm: Shizuku (frei, Apache-2.0).
+    // Texterkennung auf dem Gerät (frei, Apache-2.0).
+    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+    // Shizuku (frei, Apache-2.0).
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
     testImplementation 'junit:junit:4.13.2'

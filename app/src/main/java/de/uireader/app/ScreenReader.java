@@ -910,6 +910,31 @@ public final class ScreenReader {
         return (Process) method.invoke(null, cmd, null, null);
     }
 
+    /** Wie runShell, aber mit roher Ausgabe (Bildschirm-Aufnahme); null bei Fehler. */
+    static byte[] runShellBytes(String command) {
+        Process process = null;
+        try {
+            process = newShizukuProcess(new String[]{"sh", "-c", command});
+            java.io.InputStream in = process.getInputStream();
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[65536];
+            int n;
+            while ((n = in.read(buffer)) > 0) {
+                out.write(buffer, 0, n);
+            }
+            return out.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (process != null) {
+                try {
+                    process.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
     private static void readInto(Process process, StringBuilder target, boolean stdout) {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 stdout ? process.getInputStream() : process.getErrorStream(),

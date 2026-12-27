@@ -49,7 +49,8 @@ CST contains an accessibility service.
 ## Limits
 
 Password fields stay masked. Some apps hide their text; then there is nothing to
-read. CST does not recognize text inside images. Please use it only on your own
+read. Where text exists only as a picture (many PDFs, photos), CST reads it from
+the picture; mistakes are possible. This fails if the app blocks screenshots. Please use it only on your own
 devices and on content you are allowed to access.
 
 ## Contributing and license

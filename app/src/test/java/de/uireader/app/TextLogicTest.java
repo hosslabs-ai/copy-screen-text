@@ -228,6 +228,40 @@ public class TextLogicTest {
         assertTrue(TextLogic.inFrame(new int[]{150, 300, 300, 1700}, frame, false, false));
     }
 
+    // ---------------- Vom Bild lesen ----------------
+
+    @Test
+    public void bildNurWennEchterTextNichtsHergibt() {
+        assertTrue(TextLogic.isSparse(0, 100000));
+        // „Seite 1" auf einer vollen PDF-Seite
+        assertTrue(TextLogic.isSparse(TextLogic.letterCount("Seite 1"), 370000));
+        // Ein paar Listenzeilen in einem Rahmen
+        assertFalse(TextLogic.isSparse(120, 400 * 160));
+        assertTrue(TextLogic.pictureWins(6, 900));
+        assertFalse(TextLogic.pictureWins(100, 120));
+        assertFalse(TextLogic.pictureWins(0, 0));
+    }
+
+    /** Gleiche Beträge und ein Lesefehler dürfen das Messen nicht stören. */
+    @Test
+    public void scrollWegWirdTrotzLesefehlerGemessen() {
+        List<String> before = new ArrayList<>();
+        List<String> after = new ArrayList<>();
+        List<int[]> beforeBoxes = new ArrayList<>();
+        List<int[]> afterBoxes = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            before.add(i % 2 == 0 ? "Posten " + i : "5,00 EUR");
+            beforeBoxes.add(new int[]{0, 100 * i, 500, 100 * i + 60});
+            int j = i + 4;
+            after.add(j == 6 ? "Pasten 6" : j % 2 == 0 ? "Posten " + j : "5,00 EUR");
+            afterBoxes.add(new int[]{0, 100 * i + 2, 500, 100 * i + 62});
+        }
+        assertEquals(398, (int) TextLogic.scrollShift(before, beforeBoxes, after, afterBoxes));
+        assertEquals(0, (int) TextLogic.scrollShift(before, beforeBoxes, before, beforeBoxes));
+        assertEquals(null, TextLogic.scrollShift(before, beforeBoxes,
+                java.util.Collections.singletonList("ganz anders"), afterBoxes));
+    }
+
     // ---------------- Wächter ----------------
 
     /** TextLogic muss ohne Android laufen — sonst brechen diese Tests. */

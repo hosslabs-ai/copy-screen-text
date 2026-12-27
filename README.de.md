@@ -51,7 +51,9 @@ blockieren, weil CST eine Bedienungshilfe enthält.
 ## Grenzen
 
 Passwortfelder bleiben verdeckt. Manche Apps verstecken ihren Text, dann gibt es
-nichts zu lesen. Text in Bildern erkennt CST nicht. Bitte nur eigene Geräte und
+nichts zu lesen. Liegt Text nur als Bild vor (viele PDFs, Fotos),
+liest CST ihn vom Bild ab; dabei sind Lesefehler möglich. Das geht nicht, wenn die
+App Bildschirmfotos sperrt. Bitte nur eigene Geräte und
 Inhalte lesen, auf die du zugreifen darfst.
 
 ## Mitmachen und Lizenz

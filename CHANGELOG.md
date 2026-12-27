@@ -1,5 +1,11 @@
 # Änderungen
 
+## 2.1
+
+- Zweiter Weg: Gibt eine App keinen brauchbaren Text heraus (viele PDFs, Fotos),
+  liest CST vom Bild. Alles auf dem Gerät, die Aufnahme wird nie gespeichert.
+  CST sagt dazu, dass Zahlen zu prüfen sind
+
 ## 2.0.3
 
 - „Rahmen ziehen“ kann scrollen: CST liest den Bereich im Rahmen bis zum Ende
