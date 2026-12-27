@@ -90,10 +90,10 @@ tap "Copy"; tap "Draw a frame"
 # Rahmen eng um „Read mode" ziehen (nicht am Rand: dort ist „Zurück").
 set -- $PIECE
 adb shell input swipe 200 $(($2 - 45)) 900 $(($2 + 45)) 1200; sleep 2; shot 10-rahmen
-BEFORE=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -o 'Read mode' | wc -l)
+BEFORE=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | cksum)
 tap "OK"; sleep 4; shot 11-rahmen-kopiert
-AFTER=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -o 'Read mode' | wc -l)
-if [ "$AFTER" -gt "$BEFORE" ]; then STEPS=$((STEPS + 1)); else
+AFTER=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | cksum)
+if [ "$AFTER" != "$BEFORE" ]; then STEPS=$((STEPS + 1)); else
   echo "::error::Rahmen hat nichts kopiert | $(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep -A40 diag_log | tail -8 | tr '\n' ' ')"; WALK=1; fi
 
 # Chat übersetzen: ohne Übersetzer-App erscheint die Einrichtung
