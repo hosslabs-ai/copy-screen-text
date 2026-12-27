@@ -119,7 +119,7 @@ for _ in $(seq 1 45); do
   sleep 4
   adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -q 'bezahlt' && break
 done
-FOUND=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep 'name="last_result"' -A60 | grep -oE 'Rechnung 1[0-9]{2}' )
+FOUND=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | sed -n '/name="last_result"/,/<\/string>/p' | grep -oE 'Rechnung 1[0-9]{2}' )
 N=$(echo "$FOUND" | sort -u | grep -c Rechnung); ALL=$(echo "$FOUND" | grep -c Rechnung)
 echo "::notice::Vom Bild gelesen: $N verschiedene Zeilen, $ALL insgesamt, $(echo "$FOUND" | head -1) bis $(echo "$FOUND" | tail -1)"
 if [ "$N" -ge 36 ] && [ "$N" -eq "$ALL" ]; then STEPS=$((STEPS + 1)); else
