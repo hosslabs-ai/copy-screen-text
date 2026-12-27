@@ -75,8 +75,10 @@ tap "Copy"; shot 5-menue; tap "Copy everything"; sleep 3
 history_has "Read mode"
 
 # Stück wählen: Markierungen, Umfang, Verfeinern, Zurück-Taste schliesst
+# (Stelle vorher merken: Unter der Markierung sieht der Test die App nicht.)
+need "Read mode"; PIECE=$POS
 tap "Copy"; tap "Pick one piece"; shot 6-markieren
-tap "Read mode"; shot 7-umfang
+adb shell input tap $PIECE; sleep 2; shot 7-umfang
 tap "Just this piece"; shot 8-verfeinern
 need "Copy selection"
 adb shell input keyevent KEYCODE_BACK; sleep 2
@@ -85,8 +87,14 @@ adb shell input keyevent KEYCODE_BACK; sleep 2; shot 9-geschlossen
 # Rahmen
 adb shell am start -W -n "$PKG/$CODE.MainActivity"; sleep 3; top
 tap "Copy"; tap "Draw a frame"
-adb shell input swipe 60 700 1000 1300 1200; sleep 2; shot 10-rahmen
-tap "OK"; sleep 3; shot 11-rahmen-kopiert
+# Rahmen eng um „Read mode" ziehen (nicht am Rand: dort ist „Zurück").
+set -- $PIECE
+adb shell input swipe 200 $(($2 - 45)) 900 $(($2 + 45)) 1200; sleep 2; shot 10-rahmen
+BEFORE=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -o 'Read mode' | wc -l)
+tap "OK"; sleep 4; shot 11-rahmen-kopiert
+AFTER=$(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep copy_history | grep -o 'Read mode' | wc -l)
+if [ "$AFTER" -gt "$BEFORE" ]; then STEPS=$((STEPS + 1)); else
+  echo "::error::Rahmen hat nichts kopiert | $(adb shell run-as $PKG cat shared_prefs/uireader.xml | grep -A40 diag_log | tail -8 | tr '\n' ' ')"; WALK=1; fi
 
 # Chat übersetzen: ohne Übersetzer-App erscheint die Einrichtung
 tap "Copy"; tap "Translate chat"; shot 12-chat-markieren
